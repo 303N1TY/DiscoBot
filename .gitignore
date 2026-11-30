@@ -1,0 +1,11 @@
+node_modules/
+dist/
+data/
+bench-out/
+.env
+*.cookies.txt
+cookies*.txt
+
+# Fragments temporaires de yt-dlp
+--Frag*
+*.part

@@ -1,0 +1,20 @@
+services:
+  discobot:
+    build: .
+    image: discobot:latest
+    container_name: discobot
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+      # Heure locale : bilan du lundi à 10 h, heures de pointe dans /bilan
+      TZ: Europe/Paris
+      FFMPEG_PATH: ffmpeg
+      YTDLP_PATH: yt-dlp
+    volumes:
+      - discobot-data:/data
+      # Cookies optionnels (YouTube/SoundCloud) : décommenter et pointer SOUNDCLOUD_COOKIES/YOUTUBE_COOKIES vers /cookies/...
+      # - ./cookies:/cookies:ro
+
+volumes:
+  discobot-data:
