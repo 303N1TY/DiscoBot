@@ -175,7 +175,11 @@ async function openScreen(i: Btn): Promise<unknown> {
   try {
     return await i.launchActivity();
   } catch (e) {
-    return i.reply(ephemeral(`Impossible d’ouvrir l’écran : ${(e as Error).message}`));
+    // Cas typique : Activities non activées dans le portail Discord (l'app n'a pas le drapeau EMBEDDED).
+    console.warn(`[écran] lancement refusé : ${(e as Error).message}`);
+    return i
+      .reply(ephemeral(`Impossible d’ouvrir l’écran : ${(e as Error).message}\nVérifie que les Activities sont activées dans le portail Discord.`))
+      .catch(() => undefined);
   }
 }
 
