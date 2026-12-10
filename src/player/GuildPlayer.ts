@@ -14,8 +14,8 @@ import { MessageFlags, type GuildMember, type Message, type SendableChannels, ty
 import * as cache from '../cache/db.js';
 import * as store from '../cache/store.js';
 import { config, type QualityMode } from '../config.js';
-import { analysisEnabled, analysisFailed, getAnalysis, keyCompatibility, type TrackAnalysis, tempoGap } from '../audio/analysis.js';
-import { cachedFile, ensureCached } from '../audio/filecache.js';
+import { analysisEnabled, analysisEvents, analysisFailed, getAnalysis, keyCompatibility, type TrackAnalysis, tempoGap } from '../audio/analysis.js';
+import { cachedFile, ensureCached, startAnalysis } from '../audio/filecache.js';
 import { cachedStems, separate, stemsEnabled } from '../audio/stems.js';
 import { lastDrop, nextDrop } from '../audio/structure.js';
 import * as battle from '../game/battle.js';
@@ -153,6 +153,10 @@ export class GuildPlayer {
   private panelDebounce?: NodeJS.Timeout;
   private lastPanelEdit = 0;
   private sessionTimer?: NodeJS.Timeout;
+  /** Analyse terminée pour le morceau en cours ou le suivant : ligne DJ à jour sans attendre. */
+  private readonly onAnalysis = (pageUrl: string) => {
+    if (pageUrl === this.current?.item.pageUrl || pageUrl === this.queue[0]?.pageUrl) this.refreshPanel();
+  };
   private sessionDebounce?: NodeJS.Timeout;
 
   constructor(
@@ -170,6 +174,7 @@ export class GuildPlayer {
       fair: g.fairQueue,
     };
     this.events.setMaxListeners(100);
+    analysisEvents.on('done', this.onAnalysis);
     this.player = createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Pause } });
     this.player.on('error', (e) => console.error(`[player ${guildId}] ${e.message}`));
     this.player.on('stateChange', (oldState, newState) => {
@@ -658,6 +663,7 @@ export class GuildPlayer {
 
   destroy(reason: DestroyReason = 'user'): void {
     if (this.destroyed) return;
+    analysisEvents.off('done', this.onAnalysis);
     if (reason === 'shutdown') this.saveSessionNow();
     else store.deleteSession(this.guildId);
     this.destroyed = true;
@@ -1209,10 +1215,11 @@ export class GuildPlayer {
         // La mesure de loudness passe par le cache : un seul téléchargement sert la mesure et la lecture.
         if (this.settings.mode !== 'pure') await measureLoudness(next.pageUrl, stream);
         else await ensureCached(next.pageUrl, stream);
+        // Filet : fichier en cache mais pas d'analyse (déjà faite ou en cours : rien n'est relancé).
+        const file = cachedFile(next.pageUrl, stream.acodec);
+        if (file && !getAnalysis(next.pageUrl)) startAnalysis(next.pageUrl, file);
       })
-      .catch(() => {
-        /* l'erreur sera remontée au moment de la lecture */
-      });
+      .catch((e: Error) => console.warn(`[dj] préparation du morceau suivant impossible : ${e.message}`));
   }
 
   /** Démarre yt-dlp/ffmpeg pour le morceau suivant juste avant la fin : enchaînement sans blanc. */

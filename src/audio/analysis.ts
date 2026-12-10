@@ -4,6 +4,7 @@
  * tout le reste est calculé ici, en fonctions pures testées. Résultats en cache SQLite (table `analysis`).
  */
 import { spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { resolve } from 'node:path';
 import * as cache from '../cache/db.js';
 import { config } from '../config.js';
@@ -174,6 +175,9 @@ export function getAnalysis(pageUrl: string): TrackAnalysis | undefined {
 // Une analyse à la fois : ~10 s de CPU sur 4 threads, inutile d'en lancer plusieurs.
 let chain: Promise<unknown> = Promise.resolve();
 const inFlight = new Map<string, Promise<TrackAnalysis | undefined>>();
+/** « done » (pageUrl) à la fin de chaque analyse, réussie ou non : le panneau se met à jour tout de suite. */
+export const analysisEvents = new EventEmitter().setMaxListeners(100);
+
 /** Morceaux dont l'analyse a échoué (depuis le démarrage) : le panneau le dit au lieu d'attendre indéfiniment. */
 const failed = new Set<string>();
 const SCRIPT = resolve('analysis/analyze.py');
@@ -200,6 +204,7 @@ export function analyzeTrack(pageUrl: string, file: string): Promise<TrackAnalys
         cache.putAnalysis(pageUrl, a);
         console.log(`[dj] analysé : ${pageUrl} → ${a.bpm} BPM${a.key ? ` ${camelot(a.key).num}${camelot(a.key).letter}` : ''}`);
       } else if (out) console.warn(`[dj] sortie d'analyse illisible pour ${pageUrl}`);
+      analysisEvents.emit('done', pageUrl);
       return a;
     })
     .finally(() => inFlight.delete(pageUrl));

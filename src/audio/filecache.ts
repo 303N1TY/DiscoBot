@@ -71,11 +71,20 @@ export function cachedFile(pageUrl: string, acodec: string): string | undefined 
  * Télécharge la source dans le cache (une seule fois même si plusieurs appels se croisent).
  * Résout le chemin du fichier, ou undefined si le cache est désactivé ou le téléchargement a échoué.
  */
+/** Tempo, temps forts, tonalité : en arrière-plan, une analyse à la fois. Une erreur est journalisée, jamais avalée. */
+export function startAnalysis(pageUrl: string, file: string): void {
+  try {
+    void analyzeTrack(pageUrl, file).catch((e: Error) => console.warn(`[dj] analyse interrompue (${pageUrl}) : ${e.message}`));
+  } catch (e) {
+    console.warn(`[dj] analyse non lancée (${pageUrl}) : ${(e as Error).message}`);
+  }
+}
+
 export function ensureCached(pageUrl: string, stream: StreamInfo): Promise<string | undefined> {
   if (!cacheEnabled()) return Promise.resolve(undefined);
   const hit = cachedFile(pageUrl, stream.acodec);
   if (hit) {
-    void analyzeTrack(pageUrl, hit).catch(() => undefined);
+    startAnalysis(pageUrl, hit);
     return Promise.resolve(hit);
   }
   const pending = inFlight.get(pageUrl);
@@ -95,15 +104,21 @@ export function ensureCached(pageUrl: string, stream: StreamInfo): Promise<strin
       try {
         if (code === 0 && existsSync(part) && statSync(part).size > 0) {
           renameSync(part, final);
-          pruneAudioCache();
-          // Tempo, temps forts, tonalité : en arrière-plan, une analyse à la fois.
-          void analyzeTrack(pageUrl, final).catch(() => undefined);
-          return resolve(final);
+        } else {
+          if (existsSync(part)) unlinkSync(part);
+          return resolve(undefined);
         }
-        if (existsSync(part)) unlinkSync(part);
-      } catch {
-        /* ignore */
+      } catch (e) {
+        console.warn(`[cache] fichier impossible à finaliser (${pageUrl}) : ${(e as Error).message}`);
+        return resolve(undefined);
       }
+      try {
+        pruneAudioCache();
+      } catch (e) {
+        console.warn(`[cache] nettoyage impossible : ${(e as Error).message}`);
+      }
+      startAnalysis(pageUrl, final);
+      resolve(final);
       resolve(undefined);
     });
   }).finally(() => inFlight.delete(pageUrl));
