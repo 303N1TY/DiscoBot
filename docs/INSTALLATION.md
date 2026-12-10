@@ -130,7 +130,8 @@ Journal : `docker logs -f discobot` · arrêt : `docker compose stop`. Détails 
 ## Mode DJ (facultatif)
 
 Les transitions calées sur le temps, la radio qui apprend, `/soiree`, `/battle` et la séparation des voix demandent
-un Python d’analyse (≈ 2 Go). En Docker, ajouter `WITH_ANALYSIS=1` dans `.env` puis relancer `npm run up` ;
+un Python d’analyse (≈ 1 Go). Dans l’application : carte **🎧 Mode DJ** du tableau de bord, « Activer le mode DJ ».
+En Docker, répondre « Oui » à la question de l’installeur (ou `WITH_ANALYSIS=1` dans `.env`, puis `npm run up`) ;
 depuis le code source, suivre [Mode DJ](../README.md#mode-dj-facultatif) dans le README. Sans lui, le bot
 fonctionne normalement, avec des enchaînements classiques.
 

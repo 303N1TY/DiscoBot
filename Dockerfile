@@ -25,7 +25,7 @@ RUN apt-get update \
 ARG WITH_ANALYSIS=0
 COPY analysis/requirements.txt /tmp/analysis-requirements.txt
 RUN if [ "$WITH_ANALYSIS" = "1" ]; then \
-      apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/* \
+      true \
       && python3 -m venv /opt/analysis \
       && /opt/analysis/bin/pip install --no-cache-dir torch torchaudio --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple \
       && /opt/analysis/bin/pip install --no-cache-dir -r /tmp/analysis-requirements.txt; \

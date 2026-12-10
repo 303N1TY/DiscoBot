@@ -36,7 +36,7 @@ Ne pas lancer `npm start`/`npm run dev` si le conteneur Docker tourne : deux ins
 - `index.ts` — démarrage du client Discord, enregistrement des commandes, routage des interactions.
 - `manager/` — application pour débutants (`npm run app`) : `main.ts` (point d'entrée, instance unique), `server.ts` (HTTP local
   127.0.0.1 + clé de session + contrôle Host/Origin), `app.ts` (configuration, actions), `tools.ts` (téléchargement ffmpeg/yt-dlp/Deno),
-  `bot.ts` (processus du bot, arrêt par IPC), `platform.ts` / `zip.ts` (pur), `ui/` (HTML/JS sans build, CSP stricte : pas de style ni script inline).
+  `bot.ts` (processus du bot, arrêt par IPC), `dj.ts` (installation du mode DJ via uv, Python privé), `platform.ts` / `zip.ts` (pur), `ui/` (HTML/JS sans build, CSP stricte : pas de style ni script inline).
 - `setup.ts` — logique pure de l'assistant d'installation (`scripts/setup.ts`) : rendu du `.env`, contrôle des saisies, lien d'invitation.
 - `config.ts` — lecture et validation de `.env` (lu **à l'import** : dans les tests, `vi.stubEnv` + `vi.resetModules`).
 - `audio/` — `pipeline.ts` décide *copy* (Opus natif) vs *encode* et construit les arguments ffmpeg ; `loudness.ts` (EBU R128) ; `stream.ts` ;

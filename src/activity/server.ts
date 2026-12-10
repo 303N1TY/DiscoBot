@@ -17,7 +17,8 @@ import type { Client, Guild, GuildMember } from 'discord.js';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { computeWaveform } from '../audio/waveform.js';
 import { addReaction, reactionsFor, toSaved, trackKey } from '../cache/store.js';
-import { isPrivileged, playQuery, sendable } from '../commands/shared.js';
+import { loadSession } from '../cache/store.js';
+import { isPrivileged, playQuery, resumeSession, sendable } from '../commands/shared.js';
 import { activityEnabled, config } from '../config.js';
 import { getScreenGame } from '../game/blindtest.js';
 import { runAction, type PlayerAction } from '../player/actions.js';
@@ -153,6 +154,7 @@ type ClientMsg =
   | { t: 'hello'; accessToken: string; instanceId: string }
   | { t: 'ping'; c: number }
   | { t: 'act'; rid: number; action: PlayerAction }
+  | { t: 'resume'; rid: number }
   | { t: 'add'; rid: number; query: string; next?: boolean }
   | { t: 'search'; rid: number; q: string }
   | { t: 'react'; emoji: string; atSec?: number }
@@ -204,6 +206,7 @@ class Conn {
     if (!this.allow()) return this.send({ t: 'ack', rid: (m as { rid?: number }).rid, error: 'Doucement : trop d’actions d’un coup.' });
     try {
       if (m.t === 'act') return this.send({ t: 'ack', rid: m.rid, ...(await this.act(m.action)) });
+      if (m.t === 'resume') return this.send({ t: 'ack', rid: m.rid, ...(await this.resume()) });
       if (m.t === 'add') return this.send({ t: 'ack', rid: m.rid, ...(await this.add(m.query, m.next)) });
       if (m.t === 'search') return this.send({ t: 'results', rid: m.rid, items: await this.search(m.q) });
       if (m.t === 'profile') return this.send({ t: 'profile', rid: m.rid, profile: await this.profile() });
@@ -281,7 +284,7 @@ class Conn {
     this.send({ t: 'game', game: g && this.userId ? g.view(this.userId, (it) => proxied(coverUrl(it))) : null });
     if (!p || p.isDestroyed) {
       this.lyricsKey = undefined;
-      return this.send({ t: 'state', state: null, s: Date.now() });
+      return this.send({ t: 'state', state: null, s: Date.now(), resume: this.resumable() });
     }
     p.ensureLyrics();
     const state = snapshot(p);
@@ -331,6 +334,26 @@ class Conn {
     const chId = p?.textChannelId ?? this.instanceChannelId;
     const ch = sendable(chId ? await this.client.channels.fetch(chId).catch(() => null) : null);
     const reply = await playQuery(m, ch!, query.trim(), { next: next === true });
+    return { reply: reply.replace(/\*\*/g, '') };
+  }
+
+  /** Session coupée par un redémarrage (rien ne joue) : nombre de morceaux et premier titre. */
+  private resumable(): { count: number; first: string } | null {
+    const s = this.guild ? loadSession(this.guild.id) : undefined;
+    const t = s?.tracks[0];
+    if (!s || !t) return null;
+    return { count: s.tracks.length, first: t.meta.artist ? `${t.meta.title} — ${t.meta.artist}` : t.meta.title };
+  }
+
+  /** « Reprendre » depuis l'écran : même chose que `/reprendre`. */
+  private async resume(): Promise<{ reply?: string }> {
+    const m = await this.member();
+    if (!m.voice.channel) throw new Error('Rejoins un salon vocal pour reprendre la musique.');
+    const p = getPlayer(this.guild!.id);
+    const chId = p?.textChannelId ?? this.instanceChannelId;
+    const ch = sendable(chId ? await this.client.channels.fetch(chId).catch(() => null) : null);
+    const reply = await resumeSession(m, ch!);
+    this.sync();
     return { reply: reply.replace(/\*\*/g, '') };
   }
 

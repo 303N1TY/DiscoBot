@@ -54,7 +54,7 @@ if (await reuseRunning()) process.exit(0);
 const selfCommand = [process.execPath, '--disable-warning=ExperimentalWarning', '--import', import.meta.resolve('tsx'), fileURLToPath(import.meta.url), '--background'];
 const app = new App(appRoot, dataDir, selfCommand, version);
 app.refreshAutostart();
-await app.tools.detect();
+await Promise.all([app.tools.detect(), app.dj.detect()]);
 void app.detectTailscale();
 
 const key = randomBytes(24).toString('base64url');

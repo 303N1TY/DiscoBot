@@ -1,6 +1,6 @@
 /** État global de l'écran : connexion, état du lecteur, horloge. Abonnement façon « store ». */
 import { useEffect, useState } from 'preact/hooks';
-import type { Backend, GameView, LyricsView, PlayerView, ReactionView } from './types';
+import type { Backend, GameView, LyricsView, PlayerView, ReactionView, ResumeView } from './types';
 
 export type Status = 'auth' | 'connecting' | 'open' | 'reconnecting' | 'error' | 'outside';
 
@@ -11,6 +11,8 @@ export interface AppState {
   guild?: { id: string; name: string };
   /** undefined : pas encore reçu ; null : aucun lecteur sur ce serveur. */
   player?: PlayerView | null;
+  /** Session coupée par un redémarrage, à reprendre (seulement quand rien ne joue). */
+  resume?: ResumeView | null;
   lyrics: LyricsView | null;
   /** Blind test en cours (ou podium de la partie qui vient de finir). */
   game: GameView | null;

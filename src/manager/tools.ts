@@ -149,7 +149,7 @@ export class Tools {
 }
 
 /** Télécharge en mémoire en signalant la progression (0 → 1). */
-async function download(url: string, onProgress: (p: number) => void): Promise<Buffer> {
+export async function download(url: string, onProgress: (p: number) => void): Promise<Buffer> {
   const res = await fetch(url, { signal: AbortSignal.timeout(15 * 60_000) });
   if (!res.ok || !res.body) throw new Error(`téléchargement impossible (HTTP ${res.status})`);
   const total = Number(res.headers.get('content-length')) || 0;

@@ -5,7 +5,8 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versions : 
 ## [Non publié]
 
 ### Ajouté
-- Mode DJ (axe A), activé par l'analyse audio facultative (`ANALYSIS_PYTHON`, image Docker `WITH_ANALYSIS=1`) :
+- Mode DJ (axe A), activé par l'analyse audio facultative (application : carte « Mode DJ » ; Docker : question de l'installeur
+  ou `WITH_ANALYSIS=1` ; code source : `ANALYSIS_PYTHON`) :
   - cache des fichiers audio sources (`AUDIO_CACHE_MB`, LRU) : seek local, une seule passe pour la loudness ;
   - analyse tempo / temps forts / tonalité / énergie par mesure (beat_this + librosa, `analysis/analyze.py`) ;
   - transitions calées sur les phrases (`/config transitions`) : seul le raccord de 32 temps est encodé (A étiré au
@@ -15,7 +16,10 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versions : 
   - `/soiree` (arc d'énergie : montée, plateau, descente, vagues), `/battle` (duel de choix noté par le salon),
     boutons 🔥 Drop et ⏪ Rewind (au vote), mode Edit (`/config edit`) ;
   - séparation de pistes htdemucs (`analysis/stems.py`) : karaoké sans la voix (`/config karaoke-sans-voix`),
-    blind test a cappella (`/blindtest lancer acapella:`).
+    blind test a cappella (`/blindtest lancer acapella:`) ;
+  - panneau et écran du salon : tempo, tonalité et transition prévue ; sur l'écran, Drop / Rewind et réglages du DJ ;
+  - application : installation en un clic (uv télécharge un Python privé, torch CPU, beat_this, librosa, demucs ; ~1 Go).
+- Écran du salon : bouton « Reprendre » quand une session a été coupée par un redémarrage.
 - Application DiscoBot pour les débutants (`npm run app`, `src/manager/`) : interface web locale avec assistant de premier
   lancement (conditions, installation automatique de ffmpeg/yt-dlp/Deno avec sommes de contrôle, création du bot guidée,
   invitation détectée automatiquement, Spotify) puis tableau de bord (état, démarrer/arrêter, serveurs, réglages, journal,

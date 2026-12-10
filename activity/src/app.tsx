@@ -159,9 +159,33 @@ function Listeners({ p }: { p?: PlayerView | null }) {
 }
 
 function Idle() {
+  const { resume } = useApp();
+  const [busy, setBusy] = useState(false);
   return (
     <div class="idle">
       <h1>Rien ne joue</h1>
+      {resume && (
+        <div class="resume">
+          <div>
+            <strong>Session interrompue</strong>
+            <span>
+              {resume.count} morceau{resume.count > 1 ? 'x' : ''}, à partir de « {resume.first} »
+            </span>
+          </div>
+          <button
+            type="button"
+            class="primary"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              report(await api().resume());
+              setBusy(false);
+            }}
+          >
+            <Icon name="play" size={16} /> Reprendre
+          </button>
+        </div>
+      )}
       <p>Cherche un morceau pour lancer la musique dans ton salon vocal.</p>
       <AddBox />
     </div>
@@ -201,6 +225,7 @@ function NowPlaying({ p }: { p: PlayerView }) {
       <Controls p={p} />
       <ReactionBar />
       <Modes p={p} />
+      {p.dj && <Dj dj={p.dj} />}
       {p.activity && <div class="activity">{p.activity}</div>}
     </div>
   );
@@ -303,6 +328,36 @@ function Modes({ p }: { p: PlayerView }) {
       <button type="button" class={`chip ${st.karaoke ? 'on' : ''}`} onClick={() => void act({ type: 'karaoke' })} title="Paroles dans le panneau Discord">
         <Icon name="mic" size={16} /> Karaoké
       </button>
+    </div>
+  );
+}
+
+const DJ_LABEL = { transitions: 'Transitions', edit: 'Mode Edit', karaokeNoVocals: 'Karaoké sans la voix' } as const;
+const DJ_HELP = {
+  transitions: 'Enchaîne les morceaux calés sur le temps quand les tempos s’accordent',
+  edit: 'Raccourcit les intros et outros trop longues',
+  karaokeNoVocals: 'En karaoké, joue l’instrumental (voix retirée)',
+} as const;
+
+function Dj({ dj }: { dj: NonNullable<PlayerView['dj']> }) {
+  return (
+    <div class={`dj ${dj.mixing ? 'mixing' : ''}`}>
+      <div class="dj-line">
+        <span class="dj-tag">🎧 DJ</span> {dj.mixing ? 'Transition en cours…' : dj.line}
+      </div>
+      <div class="modes">
+        <button type="button" class="chip" disabled={!dj.dropAhead} onClick={() => void act({ type: 'drop' })} title="Sauter au prochain drop">
+          🔥 Drop
+        </button>
+        <button type="button" class="chip" disabled={!dj.dropBehind} onClick={() => void act({ type: 'rewind' })} title="Vote pour relancer le dernier drop">
+          ⏪ Rewind{dj.rewindVotes ? ` ${dj.rewindVotes}` : ''}
+        </button>
+        {(Object.keys(DJ_LABEL) as (keyof typeof DJ_LABEL)[]).map((k) => (
+          <button key={k} type="button" class={`chip ${dj.settings[k] ? 'on' : ''}`} onClick={() => void act({ type: 'dj', setting: k })} title={DJ_HELP[k]}>
+            {DJ_LABEL[k]}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

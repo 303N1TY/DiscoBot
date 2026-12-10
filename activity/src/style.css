@@ -445,6 +445,50 @@ p {
   border-color: color-mix(in srgb, var(--accent) 70%, transparent);
   background: color-mix(in srgb, var(--accent) 22%, transparent);
 }
+.dj {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.dj.mixing {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.dj-line {
+  font-size: 13px;
+  color: var(--muted);
+  text-align: center;
+}
+.dj-tag {
+  color: var(--text);
+  font-weight: 600;
+}
+.chip:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.resume {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  text-align: left;
+}
+.resume div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.resume strong {
+  color: var(--text);
+}
 .activity {
   font-size: 12px;
   color: var(--faint);
@@ -1447,5 +1491,19 @@ div.vis-cover {
 }
 .timeline li.skipped .tt {
   text-decoration: line-through;
+  opacity: 0.6;
+}
+.resume .primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 8px 14px;
+  border-radius: 999px;
+  font-weight: 600;
+  color: #fff;
+  background: var(--accent);
+}
+.resume .primary:disabled {
   opacity: 0.6;
 }

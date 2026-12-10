@@ -204,16 +204,26 @@ l’intro/outro de chaque morceau mis en cache, puis s’en sert pour mixer :
 - **Séparation des voix** (demucs, `STEMS=1`) : la voix de A s’efface pendant la transition,
   `/config karaoke-sans-voix` joue l’instrumental, `/blindtest … acapella:true` ne garde que la voix.
 
-Installation (≈ 2 Go, CPU suffit ; une analyse prend ~10 s par morceau, en tâche de fond) :
+Activation :
 
-```bash
-python -m venv .venv-analysis
-.venv-analysis/Scripts/pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu   # bin/ sous Linux/macOS
-.venv-analysis/Scripts/pip install -r analysis/requirements.txt
-```
+- **Application** (`npm run app` ou paquet) : carte **🎧 Mode DJ** du tableau de bord → « Activer le mode DJ ».
+  L'application télécharge un Python privé et les bibliothèques (~1 Go) dans son dossier, puis redémarre le bot.
+- **Docker** : l'installeur pose la question ; sinon `WITH_ANALYSIS=1` dans `.env`, puis `npm run up`
+  (modèles téléchargés dans le volume, `/data/models`).
+- **Code source** :
 
-puis dans `.env` : `ANALYSIS_PYTHON=.venv-analysis/Scripts/python.exe` (`.venv-analysis/bin/python` sous Linux/macOS).
-En Docker : `WITH_ANALYSIS=1` dans `.env`, puis `npm run up`, construit l’image avec tout cela (modèles téléchargés dans le volume, `/data/models`).
+  ```bash
+  python -m venv .venv-analysis
+  .venv-analysis/Scripts/pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple   # bin/ sous Linux/macOS
+  .venv-analysis/Scripts/pip install -r analysis/requirements.txt
+  ```
+
+  puis dans `.env` : `ANALYSIS_PYTHON=.venv-analysis/Scripts/python.exe` (`.venv-analysis/bin/python` sous Linux/macOS).
+
+Une fois actif, une ligne **🎧 DJ** apparaît sous le morceau, sur le panneau et sur l'écran du salon : tempo, tonalité
+(Camelot) et ce qui se passera à l'enchaînement (« ✓ transition calée prévue », ou pourquoi non). L'analyse d'un morceau
+prend ~10 s en tâche de fond. Les réglages (transitions, mode Edit, karaoké sans la voix) se changent avec `/config`
+ou depuis l'écran du salon.
 Le cache des fichiers audio (`AUDIO_CACHE_MB`, 3 Go par défaut) est nécessaire au mode DJ.
 
 ## La qualité audio, en chiffres
