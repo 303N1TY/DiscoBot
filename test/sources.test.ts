@@ -48,3 +48,13 @@ describe('ytdlp helpers', () => {
     expect(urlExpiry('https://cdn.example.com/a.m3u8', 1000)).toBe(1000 + 15 * 60_000);
   });
 });
+
+describe('downloadArgs', () => {
+  it('place les fragments dans le dossier temporaire et écrit sur stdout', async () => {
+    const { tmpdir } = await import('node:os');
+    const { downloadArgs } = await import('../src/sources/ytdlp.js');
+    const args = downloadArgs({ infoPath: 'x.json', format: '251', kind: 'youtube' } as never);
+    expect(args.join(' ')).toContain(`--paths temp:${tmpdir()}`);
+    expect(args.slice(-2)).toEqual(['-o', '-']);
+  });
+});

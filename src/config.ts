@@ -5,6 +5,9 @@ loadEnv({ quiet: true });
 
 export type QualityMode = 'auto' | 'pure' | 'normalized';
 
+/** Chemin absolu (yt-dlp peut tourner depuis un autre dossier courant). */
+const absPath = (p: string | undefined): string | undefined => (p ? resolve(p) : undefined);
+
 function str(name: string): string | undefined {
   const v = process.env[name]?.trim();
   return v ? v : undefined;
@@ -35,8 +38,8 @@ export const config = {
     clientSecret: str('SPOTIFY_CLIENT_SECRET'),
   },
   cookies: {
-    soundcloud: str('SOUNDCLOUD_COOKIES'),
-    youtube: str('YOUTUBE_COOKIES'),
+    soundcloud: absPath(str('SOUNDCLOUD_COOKIES')),
+    youtube: absPath(str('YOUTUBE_COOKIES')),
   },
   audio: {
     defaultBitrateKbps: num('DEFAULT_BITRATE_KBPS', 0),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeTitle, pickBest, scoreCandidate, similarity, unwantedVariants, type Candidate } from '../src/sources/matcher.js';
+import { normalizeTitle, pickBest, queryCoverage, scoreCandidate, similarity, unwantedVariants, type Candidate } from '../src/sources/matcher.js';
 
 const target = { title: 'One More Time', artists: ['Daft Punk'], durationSec: 320.4 };
 const c = (p: Partial<Candidate>): Candidate => ({ url: 'u', title: 'One More Time', artists: ['Daft Punk'], durationSec: 320, source: 'ytmusic', ...p });
@@ -53,5 +53,18 @@ describe('scoreCandidate / pickBest', () => {
   });
   it('rejette un homonyme d’un autre artiste', () => {
     expect(pickBest(target, [c({ artists: ['Britney Spears'], title: 'One More Time', source: 'youtube' })])).toBeUndefined();
+  });
+});
+
+describe('queryCoverage', () => {
+  it('retrouve tous les mots, accents et petite faute de frappe compris', () => {
+    expect(queryCoverage('Adieu bientot Colombine', 'Adieu Bientôt', ['Columbine'])).toBe(1);
+  });
+  it('signale un résultat qui ne correspond qu’en partie', () => {
+    expect(queryCoverage('Adieu bientôt Colombine', 'Borderline', ['Columbine'])).toBeCloseTo(1 / 3);
+    expect(queryCoverage('Adieu bientôt Colombine', 'Adieu', ['Makko Makeba'])).toBeCloseTo(1 / 3);
+  });
+  it('ne tolère pas de faute sur les mots courts', () => {
+    expect(queryCoverage('love', 'Live', [])).toBe(0);
   });
 });

@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { config } from '../config.js';
 import type { SourceKind, StreamInfo, TrackMeta } from '../types.js';
@@ -33,14 +34,19 @@ function formatArgs(kind: SourceKind): string[] {
   }
 }
 
-/** Arguments de téléchargement vers stdout, à partir du JSON d'extraction en cache. */
+/**
+ * Arguments de téléchargement vers stdout, à partir du JSON d'extraction en cache.
+ * Les formats fragmentés (HLS/DASH) passent par des fichiers `--FragN.part` : on les place dans le dossier
+ * temporaire, le répertoire courant n'étant pas forcément accessible en écriture (conteneur Docker).
+ */
 export function downloadArgs(s: StreamInfo): string[] {
-  return ['--no-warnings', '--no-progress', '-q', '--load-info-json', s.infoPath, '-f', s.format, ...cookieArgs(s.kind), '-o', '-'];
+  return ['--no-warnings', '--no-progress', '-q', '--load-info-json', s.infoPath, '-f', s.format, ...cookieArgs(s.kind), '--paths', `temp:${tmpdir()}`, '-o', '-'];
 }
 
 /** Lance yt-dlp en téléchargement continu vers stdout. */
 export function spawnDownload(s: StreamInfo): ChildProcessWithoutNullStreams {
-  return spawn(config.ytdlpPath, downloadArgs(s), { windowsHide: true });
+  // Dossier courant = dossier temporaire : yt-dlp y écrit les fragments quand la sortie est stdout.
+  return spawn(config.ytdlpPath, downloadArgs(s), { cwd: tmpdir(), windowsHide: true });
 }
 
 /** Supprime les JSON d'extraction de plus de 12 h (les URLs média ont expiré). */
