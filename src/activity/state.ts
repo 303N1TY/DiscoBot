@@ -45,11 +45,7 @@ export interface DjView {
   line: string;
   /** Transition en cours de lecture. */
   mixing: boolean;
-  /** Un drop plus loin dans le morceau / un drop déjà passé. */
-  dropAhead: boolean;
-  dropBehind: boolean;
-  rewindVotes: number;
-  settings: { transitions: boolean; edit: boolean; karaokeNoVocals: boolean };
+  settings: { transitions: boolean; karaokeNoVocals: boolean };
 }
 
 /** Session coupée par un redémarrage, que l'écran peut proposer de reprendre. */
@@ -127,18 +123,14 @@ export function snapshot(p: GuildPlayer): PlayerView {
 
 function djView(p: GuildPlayer): DjView | undefined {
   const info = p.djInfo();
-  if (!info.enabled) return undefined;
+  const line = djLine(info);
+  if (!line) return undefined;
   const s = p.current;
-  const t = p.elapsedSec();
-  const drops = s && !s.clip ? p.drops() : [];
   const g = guildSettings(p.guildId);
   return {
-    line: djLine(info).replace(/^🎧 DJ · /, ''),
-    mixing: Boolean(s?.transitionUntil && t < s.transitionUntil),
-    dropAhead: drops.some((d) => d > t + 1),
-    dropBehind: drops.some((d) => d <= t - 2),
-    rewindVotes: s?.rewindVotes?.size ?? 0,
-    settings: { transitions: g.transitions, edit: g.edit, karaokeNoVocals: g.karaokeNoVocals },
+    line: line.replace(/^🎧 DJ(?: · )?/, ''),
+    mixing: Boolean(s?.transitionUntil && p.elapsedSec() < s.transitionUntil),
+    settings: { transitions: g.transitions, karaokeNoVocals: g.karaokeNoVocals },
   };
 }
 

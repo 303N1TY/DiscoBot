@@ -212,7 +212,7 @@ function djCard() {
           : `<span class="pill">Désactivé</span>`;
   const body =
     d.status === 'ok'
-      ? `<div class="note ok">Le bot analyse chaque morceau (tempo, tonalité, drops) et enchaîne en mixant quand les tempos s’accordent. Dans Discord : boutons 🔥 Drop et ⏪ Rewind, <code>/soiree</code>, <code>/battle</code>, <code>/config transitions</code>.</div>`
+      ? `<div class="note ok">Le bot analyse chaque morceau (tempo, tonalité, structure) et enchaîne comme un DJ : mix calé sur les temps, écho ou fondu selon les morceaux. Dans Discord : <code>/soiree</code>, <code>/battle</code>, <code>/config transitions</code>.</div>`
       : installing
         ? `<p class="small"><strong>Étape ${d.stepIndex}/${d.stepCount} : ${esc(d.step ?? '')}</strong></p>
            <progress max="${d.stepCount}" value="${(d.stepIndex ?? 1) - 1}"></progress>

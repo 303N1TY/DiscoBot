@@ -9,11 +9,11 @@ import prism from 'prism-media';
 import { config } from '../config.js';
 import { buildFfmpegArgs, type Decision } from './pipeline.js';
 import type { PlayableHandle } from './stream.js';
-import { transitionArgs, type TransitionPlan } from './transition.js';
+import { transitionArgs, type MixPlan } from './transition.js';
 
 /** Rend le raccord (≈ 0,7 s pour 30 s de musique) et le découpe en paquets Opus de 20 ms. */
 export function renderTransition(
-  plan: TransitionPlan,
+  plan: MixPlan,
   fileA: string,
   fileB: string,
   opts: { gainA?: number; gainB?: number; bitrateKbps: number; stemsA?: { vocals: string; noVocals: string } },

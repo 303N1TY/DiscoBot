@@ -193,14 +193,22 @@ est guidée par l’application : voir [Écran du salon](docs/INSTALLATION.md#é
 
 ## Mode DJ (facultatif)
 
-Avec un Python d’analyse installé, le bot mesure le **tempo**, la **tonalité** (roue Camelot), les **drops** et
-l’intro/outro de chaque morceau mis en cache, puis s’en sert pour mixer :
+Avec un Python d’analyse installé, le bot mesure le **tempo**, la **tonalité** (roue Camelot) et la **structure**
+(phrases de 8 mesures, intro, outro, début et fin de la musique) de chaque morceau mis en cache, puis enchaîne
+comme un DJ (`/config transitions`, actif par défaut) :
 
-- **Transitions calées sur le temps** (`/config transitions`, actif par défaut) : coupe sur un début de phrase,
-  tempo de A ajusté, échange des basses à mi-parcours. Seul le raccord (~16 s) est encodé : A et B restent
-  transmis bit à bit. Au-delà de 6 % d’écart de tempo, ou sans analyse, l’enchaînement classique est gardé.
-- **🔥 Drop** saute au prochain drop ; **⏪ Rewind** (3 votes) revient au dernier.
-- **Mode Edit** (`/config edit`) : raccourcit les intros et outros trop longues.
+- **Points de sortie et d’entrée choisis sur la structure** : A sort au début de son outro, sur la grille des phrases ;
+  B entre sur son intro de façon que sa première phrase pleine tombe quand A s’en va. Une intro calme interminable
+  est écourtée, un fondu de fin ou un silence n’est pas joué.
+- **La technique dépend de la paire** :
+  - tempos à moins de 6 % et temps réguliers → **mix calé** sur 8, 4 ou 2 mesures (court si les tonalités se heurtent),
+    égaliseur 3 bandes : B entre par les aigus, les basses s’échangent sur un temps fort, A s’efface ;
+  - tempos trop éloignés → **sortie en écho** : A finit sa phrase, son dernier temps se répète en s’éteignant,
+    B démarre pile sur le temps fort suivant ;
+  - pas d’analyse (Python absent, analyse ratée) → **fondu enchaîné** de 6 s à puissance constante.
+- Seul le raccord est encodé : A et B restent transmis bit à bit.
+- Fonctionne aussi en **radio** : le morceau suivant est choisi dès le début du morceau en cours, pour avoir le temps
+  de le télécharger, de l’analyser et de préparer l’enchaînement.
 - **Séparation des voix** (demucs, `STEMS=1`) : la voix de A s’efface pendant la transition,
   `/config karaoke-sans-voix` joue l’instrumental, `/blindtest … acapella:true` ne garde que la voix.
 
@@ -221,8 +229,9 @@ Activation :
   puis dans `.env` : `ANALYSIS_PYTHON=.venv-analysis/Scripts/python.exe` (`.venv-analysis/bin/python` sous Linux/macOS).
 
 Une fois actif, une ligne **🎧 DJ** apparaît sous le morceau, sur le panneau et sur l'écran du salon : tempo, tonalité
-(Camelot) et ce qui se passera à l'enchaînement (« ✓ transition calée prévue », ou pourquoi non). L'analyse d'un morceau
-prend ~10 s en tâche de fond. Les réglages (transitions, mode Edit, karaoké sans la voix) se changent avec `/config`
+(Camelot) et l'enchaînement prévu (« mix calé sur 8 mesures, échange des basses à 3:12 »). L'analyse d'un morceau
+prend ~10 s en tâche de fond (le morceau en cours et le suivant passent en priorité, un échec est retenté une fois,
+et si beat_this échoue, librosa prend le relais). Les réglages (transitions, karaoké sans la voix) se changent avec `/config`
 ou depuis l'écran du salon.
 Le cache des fichiers audio (`AUDIO_CACHE_MB`, 3 Go par défaut) est nécessaire au mode DJ.
 

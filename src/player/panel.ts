@@ -15,7 +15,7 @@ import {
   type MessageActionRowComponentBuilder,
 } from 'discord.js';
 import { camelot, type TrackAnalysis } from '../audio/analysis.js';
-import { MAX_TEMPO_GAP } from '../audio/transition.js';
+import type { MixPlan } from '../audio/transition.js';
 import { totals as battleTotals } from '../game/battle.js';
 import { getLoudness } from '../cache/db.js';
 import { activityEnabled } from '../config.js';
@@ -71,20 +71,46 @@ export function qualityBadge(p: GuildPlayer): string {
   return `◇ **Encodé une fois** · Opus ${s.bitrateKbps} kbps · ${why}`;
 }
 
-/** Ligne « mode DJ » du panneau : tempo/tonalité du morceau et ce qui se passera à l'enchaînement. Vide si le DJ est inactif. */
-export function djLine(info: { enabled: boolean; transitions: boolean; cur?: TrackAnalysis; next?: TrackAnalysis; hasNext: boolean; failed?: boolean }): string {
-  if (!info.enabled) return '';
+/** État du DJ vu par le panneau et l'écran. */
+export interface DjInfo {
+  /** Analyse audio installée (tempo, tonalité, structure). */
+  analysis: boolean;
+  /** Enchaînements activés (et cache audio disponible). */
+  transitions: boolean;
+  cur?: TrackAnalysis;
+  next?: TrackAnalysis;
+  hasNext: boolean;
+  /** L'analyse du morceau en cours a échoué. */
+  failed?: boolean;
+  /** Enchaînement prêt vers le morceau suivant. */
+  plan?: MixPlan;
+  /** Le raccord est en train de jouer. */
+  mixing?: boolean;
+}
+
+/** Ce que le DJ va faire, en mots. */
+export function mixText(p: MixPlan): string {
+  if (p.style === 'blend') return `mix calé sur ${p.bars} mesures, échange des basses`;
+  if (p.style === 'echo') return 'sortie en écho, entrée sur le temps';
+  return 'fondu enchaîné';
+}
+
+/** Ligne « mode DJ » du panneau : tempo/tonalité du morceau et l'enchaînement prévu. Vide si le DJ est inactif. */
+export function djLine(info: DjInfo): string {
+  if (!info.analysis && !info.transitions) return '';
   const tag = (a: TrackAnalysis) => {
     const k = a.key ? ` · ${camelot(a.key).num}${camelot(a.key).letter}` : '';
     return `${Math.round(a.bpm)} BPM${k}`;
   };
-  if (!info.cur) return info.failed ? '🎧 DJ · analyse impossible pour ce morceau (enchaînement classique)' : '🎧 DJ · analyse du morceau en cours…';
-  const bits = [`🎧 DJ · ${tag(info.cur)}`];
-  if (!info.hasNext) return bits.join('');
+  const bits = ['🎧 DJ'];
+  if (info.analysis) bits.push(info.cur ? tag(info.cur) : info.failed ? 'analyse impossible pour ce morceau' : 'analyse du morceau en cours…');
+  if (info.mixing) return [...bits, '🎛️ enchaînement en cours'].join(' · ');
+  if (!info.hasNext) return bits.join(' · ');
+  const next = info.next ? `suivant ${tag(info.next)}` : 'suivant';
   if (!info.transitions) bits.push('transitions coupées');
-  else if (!info.next) bits.push('suivant : analyse en cours…');
-  else if (Math.abs(info.next.bpm - info.cur.bpm) / info.cur.bpm > MAX_TEMPO_GAP) bits.push(`suivant ${tag(info.next)} : tempos trop éloignés, enchaînement classique`);
-  else bits.push(`suivant ${tag(info.next)} : ✓ transition calée prévue`);
+  else if (info.plan) bits.push(`${next} : ${mixText(info.plan)} à ${fmtTime(info.plan.cutA)}`);
+  else if (info.analysis && !info.next) bits.push('suivant : analyse en cours…');
+  else bits.push(`${next} : enchaînement en préparation…`);
   return bits.join(' · ');
 }
 
@@ -182,9 +208,9 @@ export function renderPanel(p: GuildPlayer) {
     new SectionBuilder().addTextDisplayComponents(text(`-# ${[qualityBadge(p), djLine(p.djInfo())].filter(Boolean).join('\n-# ')}`)).setButtonAccessory(btn('player:info', 'ℹ️', ButtonStyle.Secondary, { label: 'Audio' })),
   );
 
-  const next = p.queue[0];
+  const next = p.upNext();
   const upNext = next
-    ? `**Ensuite** · ${trackTitle(next, 70)}`
+    ? `**Ensuite** · ${trackTitle(next, 70)}${p.nextIsRadio ? ' · 📻' : ''}`
     : p.settings.radio !== 'off'
       ? `**Ensuite** · ${RADIO_TEXT[p.settings.radio]}`
       : '**Ensuite** · _rien pour l’instant_';
@@ -218,15 +244,7 @@ export function renderPanel(p: GuildPlayer) {
     btn('player:add', '➕', ButtonStyle.Primary),
   );
   c.addActionRowComponents(row1, row2);
-  // Drops repérés par l'analyse : 🔥 saute au prochain, ⏪ Rewind relance le dernier (au vote).
   const row3: Row = new ActionRowBuilder<MessageActionRowComponentBuilder>();
-  if (p.drops().length) {
-    const rv = s.rewindVotes?.size ?? 0;
-    row3.addComponents(
-      btn('player:drop', '🔥', ButtonStyle.Secondary, { label: 'Drop' }),
-      btn('player:rewind', '⏪', ButtonStyle.Secondary, { label: rv ? `Rewind ${rv}/${Math.max(1, Math.min(3, p.listeners().length))}` : 'Rewind !' }),
-    );
-  }
   // Battle : vote du salon sur le choix en cours.
   const bp = p.battlePickNow();
   if (bp && bp.score === undefined) {

@@ -41,8 +41,8 @@ Ne pas lancer `npm start`/`npm run dev` si le conteneur Docker tourne : deux ins
 - `config.ts` — lecture et validation de `.env` (lu **à l'import** : dans les tests, `vi.stubEnv` + `vi.resetModules`).
 - `audio/` — `pipeline.ts` décide *copy* (Opus natif) vs *encode* et construit les arguments ffmpeg ; `loudness.ts` (EBU R128) ; `stream.ts` ;
   `waveform.ts` (forme d'onde pour l'écran, passe séparée qui ne touche pas au son joué) ; `filecache.ts` (cache LRU des fichiers sources) ;
-  mode DJ : `analysis.ts` (tempo, tonalité, Camelot ; worker `analysis/analyze.py`), `structure.ts` (drops, intro/outro par énergie de mesure),
-  `transition.ts` (plan du raccord + graphe ffmpeg, pur), `splice.ts` (flux de paquets Opus raccord → B), `stems.ts` (demucs, `analysis/stems.py`).
+  mode DJ : `analysis.ts` (tempo, tonalité, Camelot ; worker `analysis/analyze.py`), `structure.ts` (phrases, intro/outro, début/fin de la musique par énergie de mesure),
+  `transition.ts` (choix de la technique — mix calé, écho, fondu — et des points de sortie/entrée + graphes ffmpeg, pur), `splice.ts` (flux de paquets Opus raccord → B), `stems.ts` (demucs, `analysis/stems.py`).
 - `sources/` — `resolve.ts` transforme une requête en éléments de file ; `matcher.ts` score Spotify → YouTube/SoundCloud ;
   `ytdlp.ts`, `ytmusic.ts`, `spotify.ts`, `lyrics.ts` (LRCLIB), `sponsorblock.ts`.
 - `player/` — `GuildPlayer.ts` (un lecteur par serveur : file, préchargement, boucle, radio, votes) ;

@@ -14,13 +14,12 @@ import { MessageFlags, type GuildMember, type Message, type SendableChannels, ty
 import * as cache from '../cache/db.js';
 import * as store from '../cache/store.js';
 import { config, type QualityMode } from '../config.js';
-import { analysisEnabled, analysisEvents, analysisFailed, getAnalysis, keyCompatibility, type TrackAnalysis, tempoGap } from '../audio/analysis.js';
-import { cachedFile, ensureCached, startAnalysis } from '../audio/filecache.js';
+import { analysisEnabled, analysisEvents, analysisFailed, analysisPending, getAnalysis, keyCompatibility, tempoGap } from '../audio/analysis.js';
+import { cacheEnabled, cachedFile, ensureCached, startAnalysis } from '../audio/filecache.js';
 import { cachedStems, separate, stemsEnabled } from '../audio/stems.js';
-import { lastDrop, nextDrop } from '../audio/structure.js';
 import * as battle from '../game/battle.js';
 import { createSplicedPlayable, renderTransition } from '../audio/splice.js';
-import { packetsToSkip, planTransition, type TransitionPlan } from '../audio/transition.js';
+import { mixDuration, packetsToSkip, planMix, type MixPlan } from '../audio/transition.js';
 import { measureLoudness } from '../audio/loudness.js';
 import { decide, pickBitrateKbps, type Decision } from '../audio/pipeline.js';
 import { createPlayable, type PlayableHandle } from '../audio/stream.js';
@@ -34,11 +33,13 @@ import { fmtTime } from '../util/format.js';
 import { fairInsert } from './fair.js';
 import { heatGauge, pickCandidate, roomHeat, type Candidate, type ScoreContext } from './radioscore.js';
 import { ARC_LABEL, planSoiree, type SoireeArc } from './soiree.js';
-import { renderClosedPanel, renderPanel } from './panel.js';
+import { renderClosedPanel, renderPanel, type DjInfo } from './panel.js';
 import { showTrack, setVoiceStatus } from './presence.js';
 
 /** Secondes avant la fin du morceau où l'on démarre déjà ffmpeg pour le suivant. */
 const PRELOAD_BEFORE_END_SEC = 8;
+/** Délai avant de retenter le choix d'avance de la radio quand il n'a rien donné. */
+const RADIO_RETRY_SEC = 15;
 /** Un morceau qui s'arrête avant ce délai est considéré comme un échec de lecture. */
 const EARLY_FAILURE_SEC = 3;
 const LEAVE_WHEN_IDLE_MS = 3 * 60_000;
@@ -48,6 +49,12 @@ const SESSION_SAVE_MS = 30_000;
 const HISTORY_SIZE = 50;
 /** Avance des paroles : l'édition du message prend quelques centaines de ms. */
 const LYRICS_LEAD_SEC = 0.4;
+/** Temps laissé au rendu du raccord entre la décision et le point de coupe (s). */
+const MIX_PREP_SEC = 8;
+/** Séparation de la voix de A (≈ 10 s de calcul) seulement si le point de coupe est assez loin (s). */
+const MIX_STEMS_MIN_SEC = 30;
+/** B est lancé (ffmpeg, mis en tampon) peu avant le point de coupe (s). */
+const MIX_ARM_SEC = 6;
 /** Nombre de personnes à partir duquel ⏭️ devient un vote. */
 export const VOTE_SKIP_MIN_LISTENERS = 3;
 
@@ -87,20 +94,25 @@ export interface Session {
   accent?: number;
   /** Position de B (s) jusqu'à laquelle le raccord encodé est joué, après une transition de DJ. */
   transitionUntil?: number;
-  /** Mode Edit : fin anticipée avant une outro trop longue (s). */
-  editEnd?: number;
-  /** Votes ⏪ Rewind (identifiants) sur ce morceau. */
-  rewindVotes?: Set<string>;
   /** Lecture de l'instrumental (karaoké sans la voix). */
   instrumental?: boolean;
 }
 
-/** Transition de DJ préparée pour le passage du morceau courant au suivant. */
+/**
+ * Enchaînement de DJ du morceau courant vers le suivant. Étapes : plan (dès que les deux fichiers et analyses
+ * sont là), rendu du raccord, lancement de B peu avant la coupe, bascule au temps près.
+ */
 interface DjTransition {
   from: Session;
   item: QueueItem;
-  plan?: TransitionPlan;
-  ready?: { start: ReturnType<typeof createSplicedPlayable<QueueItem>>['start']; kill: () => void; decision: Decision; bitrateKbps: number };
+  plan?: MixPlan;
+  /** Raccord rendu, avec ce qu'il faut pour relire B ensuite. */
+  mix?: { packets: Buffer[]; fileB: string; decision: Decision; bitrateKbps: number; skipsB?: SkipPlan };
+  /** B lancé, prêt à prendre le relais. */
+  ready?: { start: ReturnType<typeof createSplicedPlayable<QueueItem>>['start']; kill: () => void };
+  busy?: boolean;
+  /** Pas de nouvel essai de préparation avant (ms). */
+  retryAt: number;
   timer?: NodeJS.Timeout;
 }
 
@@ -137,6 +149,12 @@ export class GuildPlayer {
   private textChannel?: SendableChannels;
   private preloaded?: Session;
   private dj?: DjTransition;
+  /** Radio : morceau suivant choisi dès le début du morceau courant, pour qu'il soit téléchargé, analysé et mixé. */
+  private radioAhead?: QueueItem;
+  /** Choix d'avance en cours (advance() l'attend plutôt que d'en relancer un). */
+  private radioPick?: Promise<QueueItem | undefined>;
+  /** Choix d'avance raté (rien trouvé, YouTube Music indisponible) : nouvel essai à partir de cet instant. */
+  private radioRetryAt = 0;
   /** Battle en cours entre deux membres. */
   battle?: battle.BattleState;
   private preloading = false;
@@ -155,7 +173,10 @@ export class GuildPlayer {
   private sessionTimer?: NodeJS.Timeout;
   /** Analyse terminée pour le morceau en cours ou le suivant : ligne DJ à jour sans attendre. */
   private readonly onAnalysis = (pageUrl: string) => {
-    if (pageUrl === this.current?.item.pageUrl || pageUrl === this.queue[0]?.pageUrl) this.refreshPanel();
+    if (pageUrl !== this.current?.item.pageUrl && pageUrl !== this.upNext()?.pageUrl) return;
+    // Le DJ attendait peut-être cette analyse : il peut préparer l'enchaînement tout de suite.
+    if (this.dj && !this.dj.plan) this.dj.retryAt = 0;
+    this.refreshPanel();
   };
   private sessionDebounce?: NodeJS.Timeout;
 
@@ -209,13 +230,34 @@ export class GuildPlayer {
     return this.listeners().filter((m) => !m.voice.selfDeaf && !m.voice.serverDeaf);
   }
 
-  /** État du mode DJ pour le panneau : analyses du morceau courant et du suivant. */
-  djInfo(): { enabled: boolean; transitions: boolean; cur?: TrackAnalysis; next?: TrackAnalysis; hasNext: boolean; failed?: boolean } {
-    const cur = this.current?.item.pageUrl ? getAnalysis(this.current.item.pageUrl) : undefined;
-    const nextItem = this.queue[0];
+  /** Prochain morceau : tête de file, sinon celui que la radio a déjà choisi. */
+  upNext(): QueueItem | undefined {
+    return this.queue[0] ?? this.radioAhead;
+  }
+
+  /** Le prochain morceau vient de la radio (pas encore dans la file). */
+  get nextIsRadio(): boolean {
+    return !this.queue.length && Boolean(this.radioAhead);
+  }
+
+  /** État du mode DJ pour le panneau : analyses du morceau courant et du suivant, enchaînement prévu. */
+  djInfo(): DjInfo {
+    const s = this.current;
+    const cur = s?.item.pageUrl ? getAnalysis(s.item.pageUrl) : undefined;
+    const nextItem = this.upNext();
     const next = nextItem?.pageUrl ? getAnalysis(nextItem.pageUrl) : undefined;
-    const failed = Boolean(this.current?.item.pageUrl && analysisFailed(this.current.item.pageUrl));
-    return { enabled: analysisEnabled(), transitions: store.guildSettings(this.guildId).transitions, cur, next, hasNext: Boolean(nextItem), failed };
+    const failed = Boolean(s?.item.pageUrl && analysisFailed(s.item.pageUrl));
+    const plan = this.dj && this.dj.from === s && this.dj.item === nextItem && this.dj.mix ? this.dj.plan : undefined;
+    return {
+      analysis: analysisEnabled(),
+      transitions: store.guildSettings(this.guildId).transitions && cacheEnabled(),
+      cur,
+      next,
+      hasNext: Boolean(nextItem),
+      failed,
+      plan,
+      mixing: Boolean(s?.transitionUntil),
+    };
   }
 
   /** Jauge d'ambiance (casques ouverts, skips et réactions des 30 dernières minutes). */
@@ -230,34 +272,6 @@ export class GuildPlayer {
     }
     const deafened = present.length - this.activeListeners().length;
     return heatGauge(roomHeat({ present: present.length, deafened, recentFull: mood.full, recentSkips: mood.skips, reactions: mood.reactions }));
-  }
-
-  /** Drops du morceau en cours (analyse), vide si inconnus. */
-  drops(): number[] {
-    const u = this.current?.item.pageUrl;
-    return (u && getAnalysis(u)?.drops) || [];
-  }
-
-  /** 🔥 : saute au prochain drop / refrain. */
-  async jumpToDrop(): Promise<number | undefined> {
-    const t = nextDrop(this.drops(), this.elapsedSec());
-    if (t !== undefined) await this.seek(t);
-    return t;
-  }
-
-  /** ⏪ Rewind : il faut 3 votes (ou tout le salon s'il est plus petit) pour relancer le dernier drop. */
-  async voteRewind(userId: string): Promise<{ done: boolean; votes: number; needed: number; at?: number }> {
-    const s = this.current;
-    const at = lastDrop(this.drops(), this.elapsedSec());
-    const needed = Math.max(1, Math.min(3, this.listeners().length));
-    if (!s || at === undefined) return { done: false, votes: 0, needed };
-    s.rewindVotes ??= new Set();
-    s.rewindVotes.add(userId);
-    const votes = s.rewindVotes.size;
-    if (votes < needed) return { done: false, votes, needed, at };
-    s.rewindVotes.clear();
-    await this.seek(at);
-    return { done: true, votes, needed, at };
   }
 
   // ------------------------------------------------------------------ mode Soirée
@@ -604,10 +618,19 @@ export class GuildPlayer {
   }
 
   setRadio(mode: RadioMode): void {
+    const changed = mode !== this.settings.radio;
     this.settings.radio = mode;
     store.updateGuildSettings(this.guildId, { radio: mode });
+    // Le choix d'avance dépend du mode : on le refait (ou on l'oublie si la radio s'arrête).
+    if (changed && this.radioAhead) {
+      this.radioAhead = undefined;
+      this.queueChanged();
+    }
     if (mode !== 'off' && !this.current && !this.advancing && !this.game) void this.advance();
-    else this.refreshPanel();
+    else {
+      this.pickRadioAhead();
+      this.refreshPanel();
+    }
   }
 
   cycleRadio(): RadioMode {
@@ -641,7 +664,7 @@ export class GuildPlayer {
 
   elapsedSec(): number {
     const s = this.current;
-    return s ? s.startOffsetSec + s.handle.resource.playbackDuration / 1000 : 0;
+    return s ? Math.max(0, s.startOffsetSec + s.handle.resource.playbackDuration / 1000) : 0;
   }
 
   totalQueueSec(): number {
@@ -693,6 +716,7 @@ export class GuildPlayer {
   beginGame(name: string): void {
     const stash = [...(this.current && !this.current.clip ? [{ ...this.current.item, startAtSec: this.elapsedSec() }] : []), ...this.queue.splice(0)];
     this.game = { name, stash };
+    this.radioAhead = undefined;
     this.dropPreloaded();
     const cur = this.current;
     if (cur) {
@@ -762,13 +786,6 @@ export class GuildPlayer {
       // Intro parlée du clip : on démarre directement après (seulement en début de morceau).
       if (opts.fresh && seekSec < skips.startAt) seekSec = skips.startAt;
     }
-    // Mode Edit : intro trop longue sautée, outro trop longue coupée (morceaux analysés).
-    let editEnd: number | undefined;
-    const an = !opts.clip && item.pageUrl && store.guildSettings(this.guildId).edit ? getAnalysis(item.pageUrl) : undefined;
-    if (an) {
-      if (opts.fresh && an.introEnd && seekSec < an.introEnd) seekSec = an.introEnd;
-      editEnd = an.outroStart;
-    }
     // Karaoké sans la voix : instrumental complet s'il est prêt, sinon on le prépare pour la suite.
     let inputFile = opts.inputFile;
     let instrumental = false;
@@ -789,7 +806,7 @@ export class GuildPlayer {
     });
     const bitrateKbps = pickBitrateKbps({ guildKbps: this.settings.bitrateKbps, channelBitrate: this.voice?.bitrate });
     const handle = createPlayable({ stream, seekSec: opts.inputFile ? 0 : seekSec, decision, bitrateKbps, pageUrl: item.pageUrl, inputFile }, item);
-    return { item, handle, decision, bitrateKbps, startOffsetSec: seekSec, retried: false, clip: opts.clip, skips, skipped: new Set(), editEnd, instrumental };
+    return { item, handle, decision, bitrateKbps, startOffsetSec: seekSec, retried: false, clip: opts.clip, skips, skipped: new Set(), instrumental };
   }
 
   /** Sépare tout le morceau en arrière-plan, puis bascule sur l'instrumental s'il joue toujours. */
@@ -816,7 +833,6 @@ export class GuildPlayer {
     }
     next.accent = s.accent;
     next.skipped = s.skipped;
-    next.rewindVotes = s.rewindVotes;
     this.current = next;
     // play() remplace la ressource sans passer par Idle : pas d'avance dans la file.
     this.player.play(next.handle.resource);
@@ -833,11 +849,19 @@ export class GuildPlayer {
     this.player.play(s.handle.resource);
     this.startTick();
     this.prefetchNext();
-    // Mesure de loudness du morceau courant pour les prochaines écoutes (cache).
-    if (s.item.pageUrl && s.item.stream) {
-      if (this.settings.mode !== 'pure' && !cache.getLoudness(s.item.pageUrl)) void measureLoudness(s.item.pageUrl, s.item.stream);
-      else void ensureCached(s.item.pageUrl, s.item.stream);
+    // Mesure de loudness du morceau courant pour les prochaines écoutes (cache), puis analyse en priorité :
+    // c'est elle qui donne au DJ son point de sortie.
+    const { pageUrl, stream } = s.item;
+    if (pageUrl && stream && !s.clip) {
+      const cached = this.settings.mode !== 'pure' && !cache.getLoudness(pageUrl) ? measureLoudness(pageUrl, stream).then(() => undefined) : ensureCached(pageUrl, stream);
+      void cached
+        .then(() => {
+          const file = cachedFile(pageUrl, stream.acodec);
+          if (file && !getAnalysis(pageUrl)) startAnalysis(pageUrl, file, true);
+        })
+        .catch(() => {});
     }
+    this.pickRadioAhead();
     const m = s.item.meta;
     showTrack(this.guildId, this.channelId, m.artist ? `${m.title} — ${m.artist}` : m.title);
     if (s.startOffsetSec > 0 && s.skips?.startAt === s.startOffsetSec) this.note(`✂️ Intro parlée du clip coupée (${fmtTime(s.startOffsetSec)})`);
@@ -887,9 +911,15 @@ export class GuildPlayer {
     try {
       this.stopTick();
       for (;;) {
+        // Choix d'avance de la radio presque prêt (morceau passé tôt) : on l'attend, il est déjà lancé.
+        if (!this.queue.length && !this.radioAhead && this.radioPick) await this.radioPick;
         const pre = this.preloaded;
         this.preloaded = undefined;
         let item = this.queue.shift();
+        if (!item && this.radioAhead) {
+          item = this.radioAhead;
+          this.radioAhead = undefined;
+        }
         if (!item && this.settings.radio !== 'off') {
           item = await this.radioNext();
         }
@@ -991,6 +1021,35 @@ export class GuildPlayer {
   }
 
   // ------------------------------------------------------------------ radio
+
+  /**
+   * Radio : choisit le morceau suivant dès maintenant (et non à la fin du morceau courant), pour que le
+   * DJ ait le temps de le télécharger, de l'analyser et de préparer l'enchaînement.
+   */
+  private pickRadioAhead(): void {
+    const s = this.current;
+    if (!s || s.clip || this.game || this.destroyed || this.settings.radio === 'off' || this.queue.length || this.radioAhead || this.radioPick) return;
+    if (Date.now() < this.radioRetryAt) return;
+    const mode = this.settings.radio;
+    const pick = this.radioNext().catch((e: Error) => {
+      console.warn(`[radio] ${e.message}`);
+      return undefined;
+    });
+    this.radioPick = pick;
+    void pick.then((item) => {
+      this.radioPick = undefined;
+      if (this.destroyed || this.game) return;
+      // Rien trouvé : onTick retentera un peu plus tard, avant la fin du morceau.
+      if (!item) return void (this.radioRetryAt = Date.now() + RADIO_RETRY_SEC * 1000);
+      this.radioRetryAt = 0;
+      // Mode changé entre-temps : ce choix ne correspond plus, on en refait un. File remplie : il ne sert plus.
+      if (this.settings.radio !== mode) return this.pickRadioAhead();
+      if (this.queue.length || this.radioAhead) return;
+      // Un morceau passé entre-temps ne rend pas le choix caduc : il reste le suivant de la radio.
+      this.radioAhead = item;
+      if (this.current) this.queueChanged();
+    });
+  }
 
   private async radioNext(): Promise<QueueItem | undefined> {
     if (this.settings.radio === 'room') {
@@ -1113,70 +1172,105 @@ export class GuildPlayer {
     this.dj = undefined;
   }
 
-  /** À chaque tick : prépare le raccord ~45 s avant la fin, puis programme la bascule au temps près. */
+  /**
+   * À chaque tick : prépare l'enchaînement dès que possible (le point de sortie peut être bien avant la fin,
+   * au début de l'outro), lance B peu avant la coupe, puis programme la bascule au temps près.
+   */
   private djTick(s: Session, elapsed: number, end: number): void {
-    if (this.dj && this.dj.from !== s) this.cancelTransition();
-    const next = this.queue[0];
-    if (!this.dj) {
-      if (end - elapsed > 45 || !next || this.settings.loop === 'track' || this.game || !store.guildSettings(this.guildId).transitions) return;
-      this.dj = { from: s, item: next };
-      void this.prepareTransition(this.dj, elapsed, end);
+    const next = this.upNext();
+    const on = Boolean(next) && this.settings.loop !== 'track' && !this.game && cacheEnabled() && store.guildSettings(this.guildId).transitions;
+    if (this.dj && (!on || this.dj.from !== s || this.dj.item !== next)) this.cancelTransition();
+    if (!on || !next) return;
+    this.dj ??= { from: s, item: next, retryAt: 0 };
+    const dj = this.dj;
+    if (!dj.plan || !dj.mix) {
+      if (!dj.busy && Date.now() >= dj.retryAt) void this.prepareTransition(dj, elapsed, end);
       return;
     }
-    const dj = this.dj;
-    if (!dj.ready || !dj.plan || dj.timer) return;
     const wait = dj.plan.cutA - elapsed;
-    if (wait < -0.5) return this.cancelTransition();
-    if (wait <= 1) dj.timer = setTimeout(() => this.spliceNow(dj), Math.max(0, wait * 1000));
+    // Coupe ratée (pause, machine à la peine) : on refait un plan plus loin dans le morceau.
+    if (wait < -0.5) {
+      console.warn(`[dj ${this.guildId}] point de coupe manqué (${wait.toFixed(1)} s), nouveau plan`);
+      return this.cancelTransition();
+    }
+    if (!dj.ready && wait <= MIX_ARM_SEC) {
+      const m = dj.mix;
+      dj.ready = createSplicedPlayable({ transition: m.packets, fileB: m.fileB, resumeSec: dj.plan.resumeB, decision: m.decision, bitrateKbps: m.bitrateKbps }, dj.item);
+    }
+    if (dj.ready && !dj.timer && wait <= 1) dj.timer = setTimeout(() => this.spliceNow(dj), Math.max(0, wait * 1000));
   }
 
+  /** Choisit l'enchaînement (technique, points de sortie et d'entrée) et rend le raccord. */
   private async prepareTransition(dj: DjTransition, elapsed: number, end: number): Promise<void> {
-    const a = dj.from.item;
-    const b = dj.item;
-    const fileA = a.pageUrl && a.stream ? cachedFile(a.pageUrl, a.stream.acodec) : undefined;
-    const fileB = b.pageUrl && b.stream ? cachedFile(b.pageUrl, b.stream.acodec) : undefined;
-    const anA = a.pageUrl ? getAnalysis(a.pageUrl) : undefined;
-    const anB = b.pageUrl ? getAnalysis(b.pageUrl) : undefined;
-    if (!fileA || !fileB || !anA || !anB || !b.stream) return;
-    const edit = store.guildSettings(this.guildId).edit;
-    const plan = planTransition({ a: anA, b: anB, aEndSec: end, aNowSec: elapsed, bEntryMin: edit ? anB.introEnd : undefined });
-    if (!plan) return;
-    const decision = decide({
-      acodec: b.stream.acodec,
-      volume: this.settings.volume,
-      qualityMode: this.settings.mode,
-      loudness: cache.getLoudness(b.pageUrl!),
-      targetLufs: config.audio.targetLufs,
-    });
-    const bitrateKbps = pickBitrateKbps({ guildKbps: this.settings.bitrateKbps, channelBitrate: this.voice?.bitrate });
+    dj.busy = true;
+    const later = (sec: number) => (dj.retryAt = Date.now() + sec * 1000);
     try {
-      // Voix de A coupée pendant l'entrée de B, si la séparation est disponible (≈ 10 s de calcul).
-      const stemsA = stemsEnabled() ? await separate(a.pageUrl!, fileA, plan.cutA, plan.lenA + 1) : undefined;
+      const a = dj.from.item;
+      const b = dj.item;
+      // B pas encore résolu ou téléchargé (prefetchNext s'en charge) : on repassera.
+      const fileA = a.pageUrl && a.stream ? cachedFile(a.pageUrl, a.stream.acodec) : undefined;
+      const fileB = b.pageUrl && b.stream ? cachedFile(b.pageUrl, b.stream.acodec) : undefined;
+      if (!fileA || !fileB || !b.stream) return void later(2);
+
+      // Analyses : on les attend tant qu'il reste de la marge, sinon on enchaîne sans (fondu).
+      const anA = getAnalysis(a.pageUrl!);
+      const anB = getAnalysis(b.pageUrl!);
+      if (analysisEnabled()) {
+        for (const [an, url, file] of [[anA, a.pageUrl!, fileA], [anB, b.pageUrl!, fileB]] as const) {
+          if (!an && !analysisFailed(url) && !analysisPending(url)) startAnalysis(url, file, true);
+        }
+        const waiting = (!anA && !analysisFailed(a.pageUrl!)) || (!anB && !analysisFailed(b.pageUrl!));
+        if (waiting && end - elapsed > 30) return void later(5);
+      }
+
+      const sponsor = store.guildSettings(this.guildId).sponsorblock;
+      const vidB = videoIdFrom(b.pageUrl);
+      const skipsB = sponsor && vidB ? planSkips(await offtopicSegments(vidB).catch(() => []), b.meta.durationSec) : undefined;
+      const plan = planMix({ a: anA, b: anB, aEndSec: end, aNowSec: elapsed + MIX_PREP_SEC, bStartSec: skipsB?.startAt, bDurationSec: b.meta.durationSec });
+      if (!plan) return void later(5);
+
+      const decision = decide({
+        acodec: b.stream.acodec,
+        volume: this.settings.volume,
+        qualityMode: this.settings.mode,
+        loudness: cache.getLoudness(b.pageUrl!),
+        targetLufs: config.audio.targetLufs,
+      });
+      const bitrateKbps = pickBitrateKbps({ guildKbps: this.settings.bitrateKbps, channelBitrate: this.voice?.bitrate });
+      // Mix calé : voix de A retirée pendant l'entrée de B, si la séparation est disponible et qu'on a le temps.
+      const stemsA =
+        plan.style === 'blend' && stemsEnabled() && plan.cutA - elapsed > MIX_STEMS_MIN_SEC ? await separate(a.pageUrl!, fileA, plan.cutA, plan.lenA + 1) : undefined;
       if (this.dj !== dj) return;
-      const transition = await renderTransition(plan, fileA, fileB, { gainA: dj.from.decision.gainDb, gainB: decision.gainDb, bitrateKbps, stemsA });
+      const packets = await renderTransition(plan, fileA, fileB, { gainA: dj.from.decision.gainDb, gainB: decision.gainDb, bitrateKbps, stemsA });
       if (this.dj !== dj) return;
-      const spliced = createSplicedPlayable({ transition, fileB, resumeSec: plan.resumeB, decision, bitrateKbps }, b);
       dj.plan = plan;
-      dj.ready = { ...spliced, decision, bitrateKbps };
+      dj.mix = { packets, fileB, decision, bitrateKbps, skipsB };
+      console.log(`[dj ${this.guildId}] ${plan.style}${plan.bars ? ` ${plan.bars} mesures` : ''} : A ${fmtTime(plan.cutA)} → B ${fmtTime(plan.entryB)} (« ${b.meta.title} »)`);
+      this.refreshPanel();
     } catch (e) {
       console.warn(`[dj ${this.guildId}] raccord impossible : ${(e as Error).message}`);
+      later(15);
+    } finally {
+      dj.busy = false;
     }
   }
 
   /** Bascule au point de coupe : A (copié) laisse place au raccord puis à B (copié), sans passer par Idle. */
   private spliceNow(dj: DjTransition): void {
     const s = this.current;
-    if (this.dj !== dj || s !== dj.from || this.queue[0] !== dj.item || this.paused || !dj.ready || !dj.plan) return this.cancelTransition();
+    if (this.dj !== dj || s !== dj.from || this.upNext() !== dj.item || this.paused || !dj.ready || !dj.plan || !dj.mix) return this.cancelTransition();
     this.dj = undefined;
     const skip = packetsToSkip(this.elapsedSec() - dj.plan.cutA);
     const handle = dj.ready.start(skip);
     const next: Session = {
       item: dj.item,
       handle,
-      decision: dj.ready.decision,
-      bitrateKbps: dj.ready.bitrateKbps,
-      startOffsetSec: dj.plan.entryB + skip * 0.02,
+      decision: dj.mix.decision,
+      bitrateKbps: dj.mix.bitrateKbps,
+      // Position de B au début du raccord (négative pendant la mesure d'écho de A, avant l'entrée de B).
+      startOffsetSec: dj.plan.resumeB - mixDuration(dj.plan) + skip * 0.02,
       retried: false,
+      skips: dj.mix.skipsB,
       skipped: new Set(),
       transitionUntil: dj.plan.resumeB,
     };
@@ -1187,7 +1281,8 @@ export class GuildPlayer {
     this.history.push(s.item);
     if (this.history.length > HISTORY_SIZE) this.history.shift();
     if (this.settings.loop === 'queue') this.queue.push(s.item);
-    this.queue.shift();
+    if (this.queue[0] === dj.item) this.queue.shift();
+    else this.radioAhead = undefined;
     this.dropPreloaded();
     this.play(next);
     s.handle.kill();
@@ -1196,8 +1291,10 @@ export class GuildPlayer {
   // ------------------------------------------------------------------ préchargement
 
   private queueChanged(): void {
-    if (this.preloaded && this.preloaded.item !== this.queue[0]) this.dropPreloaded();
-    if (this.dj && this.dj.item !== this.queue[0]) this.cancelTransition();
+    // Des morceaux attendent dans la file : le choix d'avance de la radio passe après eux, il sera refait.
+    if (this.queue.length && this.radioAhead) this.radioAhead = undefined;
+    if (this.preloaded && this.preloaded.item !== this.upNext()) this.dropPreloaded();
+    if (this.dj && this.dj.item !== this.upNext()) this.cancelTransition();
     this.prefetchNext();
     this.refreshPanel();
     this.scheduleSessionSave();
@@ -1205,7 +1302,7 @@ export class GuildPlayer {
 
   /** Prépare le prochain morceau (association Spotify, URL, loudness, SponsorBlock) pendant la lecture. */
   private prefetchNext(): void {
-    const next = this.queue[0];
+    const next = this.upNext();
     if (!next || this.game) return;
     void prepareItem(next)
       .then(async (stream): Promise<void> => {
@@ -1215,9 +1312,9 @@ export class GuildPlayer {
         // La mesure de loudness passe par le cache : un seul téléchargement sert la mesure et la lecture.
         if (this.settings.mode !== 'pure') await measureLoudness(next.pageUrl, stream);
         else await ensureCached(next.pageUrl, stream);
-        // Filet : fichier en cache mais pas d'analyse (déjà faite ou en cours : rien n'est relancé).
+        // Analyse du suivant en priorité (déjà faite ou en cours : rien n'est relancé).
         const file = cachedFile(next.pageUrl, stream.acodec);
-        if (file && !getAnalysis(next.pageUrl)) startAnalysis(next.pageUrl, file);
+        if (file && !getAnalysis(next.pageUrl)) startAnalysis(next.pageUrl, file, true);
       })
       .catch((e: Error) => console.warn(`[dj] préparation du morceau suivant impossible : ${e.message}`));
   }
@@ -1225,13 +1322,13 @@ export class GuildPlayer {
   /** Démarre yt-dlp/ffmpeg pour le morceau suivant juste avant la fin : enchaînement sans blanc. */
   private async preloadNext(): Promise<void> {
     if (this.settings.loop === 'track' || this.game) return;
-    const next = this.queue[0];
+    const next = this.upNext();
     if (!next || this.preloaded || this.preloading) return;
     this.preloading = true;
     try {
       const start = next.startAtSec ?? 0;
       const s = await this.createSession(next, start, { fresh: start === 0 });
-      if (this.queue[0] === next && !this.destroyed) {
+      if (this.upNext() === next && !this.destroyed) {
         delete next.startAtSec;
         this.preloaded = s;
       } else s.handle.kill();
@@ -1259,14 +1356,7 @@ export class GuildPlayer {
     if (!s || s.clip || this.paused) return;
     const elapsed = this.elapsedSec();
     const dur = s.item.meta.durationSec;
-    const end = s.editEnd && s.editEnd < (s.skips?.endAt ?? dur ?? Infinity) ? s.editEnd : (s.skips?.endAt ?? dur);
-
-    if (s.editEnd && elapsed >= s.editEnd && !s.cut && !this.dj?.ready) {
-      s.cut = true;
-      this.note('✂️ Outro raccourcie (mode Edit)');
-      this.player.stop(true);
-      return;
-    }
+    const end = s.skips?.endAt ?? dur ?? (s.item.pageUrl ? getAnalysis(s.item.pageUrl)?.durationSec : undefined);
 
     // SponsorBlock : outro parlée => fin du morceau ; passage au milieu => on saute.
     if (s.skips?.endAt && elapsed >= s.skips.endAt && !s.cut) {
@@ -1284,6 +1374,8 @@ export class GuildPlayer {
       }
     });
 
+    // Radio : le choix d'avance a pu échouer ou être annulé (changement de mode) ; on le refait tant qu'il manque.
+    this.pickRadioAhead();
     if (end && end - elapsed <= PRELOAD_BEFORE_END_SEC) void this.preloadNext();
     if (end) this.djTick(s, elapsed, end);
     if (s.transitionUntil && elapsed >= s.transitionUntil) {

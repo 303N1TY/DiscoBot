@@ -46,7 +46,7 @@ function fakePlayer() {
     },
     elapsedSec: () => 42,
     listeners: () => [],
-    djInfo: () => ({ enabled: false, transitions: true, hasNext: true }),
+    djInfo: () => ({ analysis: false, transitions: false, hasNext: true }),
     activity: undefined,
     lyrics: undefined,
   };

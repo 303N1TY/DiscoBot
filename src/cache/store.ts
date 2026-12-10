@@ -261,15 +261,13 @@ export interface GuildSettings {
   fairQueue: boolean;
   karaoke: boolean;
   radio: RadioMode;
-  /** Transitions de DJ calées sur les temps (si l'analyse audio est disponible). */
+  /** Enchaînements de DJ (mix calé, écho ou fondu selon les morceaux). */
   transitions: boolean;
-  /** Mode Edit : intros et outros trop longues raccourcies (morceaux analysés). */
-  edit: boolean;
   /** Karaoké sans la voix (séparation demucs). */
   karaokeNoVocals: boolean;
 }
 
-export const DEFAULT_GUILD_SETTINGS: GuildSettings = { voteSkip: true, sponsorblock: true, fairQueue: false, karaoke: false, radio: 'off', transitions: true, edit: false, karaokeNoVocals: false };
+export const DEFAULT_GUILD_SETTINGS: GuildSettings = { voteSkip: true, sponsorblock: true, fairQueue: false, karaoke: false, radio: 'off', transitions: true, karaokeNoVocals: false };
 
 export function guildSettings(guildId: string): GuildSettings {
   const row = open().prepare('SELECT data FROM guild_settings WHERE guild_id = ?').get(guildId) as { data: string } | undefined;

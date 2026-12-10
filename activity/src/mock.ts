@@ -65,12 +65,9 @@ export function startMock(): void {
   const settings: PlayerView['settings'] = { loop: 'off', radio: 'similar', karaoke: false, fair: true };
   let activity: string | undefined = '➕ Malik a ajouté « Glass Garden »';
   const dj: NonNullable<PlayerView['dj']> = {
-    line: '122 BPM · 10B · suivant 124 BPM · 10A : ✓ transition calée prévue',
+    line: '122 BPM · 10B · suivant 124 BPM · 10A : mix calé sur 8 mesures, échange des basses à 3:12',
     mixing: false,
-    dropAhead: true,
-    dropBehind: true,
-    rewindVotes: 0,
-    settings: { transitions: true, edit: false, karaokeNoVocals: false },
+    settings: { transitions: true, karaokeNoVocals: false },
   };
 
   const pos = () => (cur.paused ? cur.positionSec : cur.positionSec + (Date.now() - at) / 1000);
@@ -211,14 +208,6 @@ export function startMock(): void {
         case 'fair':
           settings.fair = !settings.fair;
           break;
-        case 'drop':
-          cur.positionSec = Math.min((cur.durationSec ?? 200) - 5, pos() + 30);
-          at = Date.now();
-          activity = `🔥 ${me} a sauté au drop`;
-          break;
-        case 'rewind':
-          dj.rewindVotes = (dj.rewindVotes + 1) % 3;
-          return dj.rewindVotes ? { reply: `⏪ Vote enregistré : ${dj.rewindVotes}/3 pour relancer le drop.` } : {};
         case 'dj':
           dj.settings[a.setting] = !dj.settings[a.setting];
           break;

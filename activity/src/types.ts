@@ -36,14 +36,11 @@ export interface PlayerView {
   dj?: DjView;
 }
 
-export type DjSetting = 'transitions' | 'edit' | 'karaokeNoVocals';
+export type DjSetting = 'transitions' | 'karaokeNoVocals';
 
 export interface DjView {
   line: string;
   mixing: boolean;
-  dropAhead: boolean;
-  dropBehind: boolean;
-  rewindVotes: number;
   settings: Record<DjSetting, boolean>;
 }
 
@@ -77,8 +74,6 @@ export type PlayerAction =
   | { type: 'radio'; mode?: RadioMode }
   | { type: 'karaoke' }
   | { type: 'fair' }
-  | { type: 'drop' }
-  | { type: 'rewind' }
   | { type: 'dj'; setting: DjSetting }
   | { type: 'seek'; sec: number }
   | { type: 'move'; id: string; to: number }

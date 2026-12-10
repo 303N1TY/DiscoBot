@@ -8,10 +8,10 @@ import { EventEmitter } from 'node:events';
 import { resolve } from 'node:path';
 import * as cache from '../cache/db.js';
 import { config } from '../config.js';
-import { findDrops, introEnd, outroStart, trackEnergy } from './structure.js';
+import { analyzeStructure, trackEnergy, type TrackStructure } from './structure.js';
 
 /** À incrémenter si le calcul change : les anciennes analyses sont alors refaites. */
-export const ANALYSIS_VERSION = 3;
+export const ANALYSIS_VERSION = 4;
 
 export interface RawAnalysis {
   beats: number[];
@@ -20,6 +20,8 @@ export interface RawAnalysis {
   duration: number;
   /** Énergie RMS de chaque mesure (dB), entre deux temps forts consécutifs. */
   barEnergy?: number[];
+  /** Détecteur de temps utilisé par le worker (beat_this, ou librosa en secours). */
+  tracker?: string;
 }
 
 export type KeyMode = 'major' | 'minor';
@@ -43,11 +45,10 @@ export interface TrackAnalysis {
   durationSec: number;
   /** Énergie typique (dB, médiane des mesures) : mode Soirée. */
   energy?: number;
-  /** Drops / entrées de refrain (s) : 🔥 et ⏪ Rewind. */
-  drops?: number[];
-  /** Fin d'une intro trop longue / début d'une outro trop longue (s) : mode Edit. */
-  introEnd?: number;
-  outroStart?: number;
+  /** Énergie de chaque mesure (dB) : gardée pour recalculer la structure sans relancer le worker. */
+  barEnergy?: number[];
+  /** Phrases, intro, outro, début et fin de la musique : points d'entrée et de sortie du DJ. */
+  structure?: TrackStructure;
 }
 
 const isNumArray = (v: unknown): v is number[] => Array.isArray(v) && v.every((x) => typeof x === 'number' && Number.isFinite(x));
@@ -61,7 +62,8 @@ export function parseAnalyzerOutput(stdout: string): RawAnalysis | undefined {
     if (!isNumArray(j.beats) || !isNumArray(j.downbeats) || !isNumArray(j.chroma) || j.chroma.length !== 12) return undefined;
     if (typeof j.duration !== 'number') return undefined;
     const barEnergy = isNumArray(j.bar_energy) ? j.bar_energy : undefined;
-    return { beats: j.beats, downbeats: j.downbeats, chroma: j.chroma, duration: j.duration, barEnergy };
+    const tracker = typeof j.tracker === 'string' ? j.tracker : undefined;
+    return { beats: j.beats, downbeats: j.downbeats, chroma: j.chroma, duration: j.duration, barEnergy, tracker };
   } catch {
     return undefined;
   }
@@ -156,9 +158,8 @@ export function buildAnalysis(raw: RawAnalysis): TrackAnalysis | undefined {
     key: estimateKey(raw.chroma),
     durationSec: raw.duration,
     energy: trackEnergy(E),
-    drops: findDrops(raw.downbeats, E),
-    introEnd: introEnd(raw.downbeats, E),
-    outroStart: outroStart(raw.downbeats, E),
+    barEnergy: E.length ? E : undefined,
+    structure: analyzeStructure(E),
   };
 }
 
@@ -172,45 +173,121 @@ export function getAnalysis(pageUrl: string): TrackAnalysis | undefined {
   return a && a.version === ANALYSIS_VERSION ? a : undefined;
 }
 
-// Une analyse à la fois : ~10 s de CPU sur 4 threads, inutile d'en lancer plusieurs.
-let chain: Promise<unknown> = Promise.resolve();
-const inFlight = new Map<string, Promise<TrackAnalysis | undefined>>();
 /** « done » (pageUrl) à la fin de chaque analyse, réussie ou non : le panneau se met à jour tout de suite. */
 export const analysisEvents = new EventEmitter().setMaxListeners(100);
 
-/** Morceaux dont l'analyse a échoué (depuis le démarrage) : le panneau le dit au lieu d'attendre indéfiniment. */
+/** Morceaux dont l'analyse a échoué deux fois (depuis le démarrage) : le panneau le dit au lieu d'attendre indéfiniment. */
 const failed = new Set<string>();
 const SCRIPT = resolve('analysis/analyze.py');
+/** Un échec ponctuel (machine chargée, délai dépassé) a droit à un second essai. */
+const MAX_ATTEMPTS = 2;
 
 /** L'analyse de ce morceau a échoué (voir le journal `[dj]`). */
 export function analysisFailed(pageUrl: string): boolean {
   return failed.has(pageUrl);
 }
 
-/** Analyse un fichier du cache audio en arrière-plan ; résultat mis en cache. */
-export function analyzeTrack(pageUrl: string, file: string): Promise<TrackAnalysis | undefined> {
+/** Analyse en attente ou en cours pour ce morceau. */
+export function analysisPending(pageUrl: string): boolean {
+  return byUrl.has(pageUrl);
+}
+
+interface Job {
+  pageUrl: string;
+  file: string;
+  attempts: number;
+  promise: Promise<TrackAnalysis | undefined>;
+  settle: (a: TrackAnalysis | undefined) => void;
+}
+
+/**
+ * File d'analyses : une seule à la fois (~10 s de CPU sur 4 threads), mais le morceau en cours et le suivant
+ * passent devant celles lancées en masse (`/soiree`) : sans ça, le raccord attend derrière quinze morceaux.
+ */
+const jobs: Job[] = [];
+const byUrl = new Map<string, Job>();
+/** Analyse en cours d'exécution. */
+let active: Job | undefined;
+
+/** Ordre de passage : les urgences d'abord, dans l'ordre d'arrivée. Pur, testé. */
+export function enqueue<T>(list: T[], job: T, urgent: boolean, isUrgent: (j: T) => boolean): void {
+  const i = list.indexOf(job);
+  if (i >= 0) {
+    if (!urgent) return;
+    list.splice(i, 1);
+  }
+  if (!urgent) {
+    list.push(job);
+    return;
+  }
+  const firstNormal = list.findIndex((j) => !isUrgent(j));
+  list.splice(firstNormal < 0 ? list.length : firstNormal, 0, job);
+}
+
+const urgentJobs = new WeakSet<Job>();
+
+/**
+ * Analyse un fichier du cache audio en arrière-plan ; résultat mis en cache.
+ * `urgent` : morceau en cours ou suivant, analysé avant les autres.
+ */
+export function analyzeTrack(pageUrl: string, file: string, opts: { urgent?: boolean } = {}): Promise<TrackAnalysis | undefined> {
   const done = getAnalysis(pageUrl);
-  if (done || !analysisEnabled()) return Promise.resolve(done);
-  const pending = inFlight.get(pageUrl);
-  if (pending) return pending;
-  const p = chain
-    .then(() => runWorker(file))
+  if (done || !analysisEnabled() || failed.has(pageUrl)) return Promise.resolve(done);
+  let job = byUrl.get(pageUrl);
+  if (!job) {
+    let settle!: (a: TrackAnalysis | undefined) => void;
+    const promise = new Promise<TrackAnalysis | undefined>((r) => (settle = r));
+    job = { pageUrl, file, attempts: 0, promise, settle };
+    byUrl.set(pageUrl, job);
+  }
+  if (opts.urgent) urgentJobs.add(job);
+  if (job !== active) enqueue(jobs, job, Boolean(opts.urgent), (j) => urgentJobs.has(j));
+  pump();
+  return job.promise;
+}
+
+function pump(): void {
+  if (active) return;
+  const job = jobs.shift();
+  if (!job) return;
+  active = job;
+  job.attempts++;
+  void runWorker(job.file)
     .then((out) => {
       const raw = out ? parseAnalyzerOutput(out) : undefined;
       const a = raw ? buildAnalysis(raw) : undefined;
-      if (!a) failed.add(pageUrl);
+      if (out && !raw) console.warn(`[dj] sortie d'analyse illisible pour ${job.pageUrl}`);
+      else if (raw && !a) console.warn(`[dj] trop peu de temps détectés pour ${job.pageUrl} (${raw.beats.length})`);
       if (a) {
-        failed.delete(pageUrl);
-        cache.putAnalysis(pageUrl, a);
-        console.log(`[dj] analysé : ${pageUrl} → ${a.bpm} BPM${a.key ? ` ${camelot(a.key).num}${camelot(a.key).letter}` : ''}`);
-      } else if (out) console.warn(`[dj] sortie d'analyse illisible pour ${pageUrl}`);
-      analysisEvents.emit('done', pageUrl);
-      return a;
+        failed.delete(job.pageUrl);
+        cache.putAnalysis(job.pageUrl, a);
+        const k = a.key ? ` ${camelot(a.key).num}${camelot(a.key).letter}` : '';
+        console.log(`[dj] analysé : ${job.pageUrl} → ${a.bpm} BPM${k}${raw?.tracker && raw.tracker !== 'beat_this' ? ` (${raw.tracker})` : ''}`);
+        return finish(job, a);
+      }
+      if (job.attempts < MAX_ATTEMPTS) {
+        console.warn(`[dj] nouvel essai d'analyse pour ${job.pageUrl}`);
+        jobs.unshift(job);
+        return;
+      }
+      failed.add(job.pageUrl);
+      finish(job, undefined);
     })
-    .finally(() => inFlight.delete(pageUrl));
-  chain = p.catch(() => undefined);
-  inFlight.set(pageUrl, p);
-  return p;
+    .catch((e: Error) => {
+      console.warn(`[dj] analyse interrompue (${job.pageUrl}) : ${e.message}`);
+      failed.add(job.pageUrl);
+      finish(job, undefined);
+    })
+    .finally(() => {
+      active = undefined;
+      pump();
+    });
+}
+
+function finish(job: Job, a: TrackAnalysis | undefined): void {
+  byUrl.delete(job.pageUrl);
+  job.settle(a);
+  analysisEvents.emit('done', job.pageUrl);
 }
 
 function runWorker(file: string): Promise<string | undefined> {

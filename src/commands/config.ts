@@ -19,8 +19,7 @@ function summary(s: GuildSettings): string {
     `**Karaoké** · ${onOff(s.karaoke)}`,
     `**Radio** · ${RADIO_TEXT[s.radio]}`,
     `**Karaoké sans la voix** · ${onOff(s.karaokeNoVocals)}${stemsEnabled() ? '' : ' · ⚠️ séparation de pistes non installée'}`,
-    `**Mode Edit** · ${onOff(s.edit)} (intros et outros trop longues raccourcies)`,
-    `**Transitions DJ** · ${onOff(s.transitions)}${analysisEnabled() ? ' (calées sur les temps quand les tempos s’accordent)' : ' · ⚠️ analyse audio non installée (`ANALYSIS_PYTHON`)'}`,
+    `**Transitions DJ** · ${onOff(s.transitions)}${analysisEnabled() ? ' (mix calé, écho ou fondu selon les morceaux)' : ' · fondus seulement : ⚠️ analyse audio non installée (`ANALYSIS_PYTHON`)'}`,
   ].join('\n');
 }
 
@@ -57,13 +56,7 @@ export const configCmd: Command = {
     .addSubcommand((s) =>
       s
         .setName('transitions')
-        .setDescription('Enchaîner les morceaux comme un DJ (calés sur les temps, échange des basses)')
-        .addBooleanOption((o) => o.setName('actif').setDescription('Activer ou non').setRequired(true)),
-    )
-    .addSubcommand((s) =>
-      s
-        .setName('edit')
-        .setDescription('Raccourcir les intros et outros trop longues (morceaux analysés)')
+        .setDescription('Enchaîner les morceaux comme un DJ (mix calé sur les temps, écho ou fondu)')
         .addBooleanOption((o) => o.setName('actif').setDescription('Activer ou non').setRequired(true)),
     )
     .addSubcommand((s) =>
@@ -97,9 +90,6 @@ export const configCmd: Command = {
         break;
       case 'karaoke-sans-voix':
         s = updateGuildSettings(i.guildId, { karaokeNoVocals: i.options.getBoolean('actif', true) });
-        break;
-      case 'edit':
-        s = updateGuildSettings(i.guildId, { edit: i.options.getBoolean('actif', true) });
         break;
       case 'transitions':
         s = updateGuildSettings(i.guildId, { transitions: i.options.getBoolean('actif', true) });

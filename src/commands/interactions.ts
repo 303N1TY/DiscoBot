@@ -166,8 +166,6 @@ function buttonAction(action: string, arg?: string): PlayerAction | undefined {
     case 'shuffle':
     case 'loop':
     case 'karaoke':
-    case 'drop':
-    case 'rewind':
       return { type: action };
     case 'radio':
       return { type: 'radio', mode: arg === 'similar' || arg === 'room' ? arg : undefined };

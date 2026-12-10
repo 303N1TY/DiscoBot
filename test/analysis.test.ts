@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildAnalysis, camelot, estimateKey, estimateTempo, keyCompatibility, parseAnalyzerOutput, tempoGap } from '../src/audio/analysis.js';
+import { buildAnalysis, camelot, enqueue, estimateKey, estimateTempo, keyCompatibility, parseAnalyzerOutput, tempoGap } from '../src/audio/analysis.js';
 
 const grid = (bpm: number, n: number, start = 0.5) => Array.from({ length: n }, (_, i) => start + (i * 60) / bpm);
 /** Chroma synthétique : notes de la gamme de do majeur renforcées. */
@@ -84,5 +84,37 @@ describe('analyse : compatibilité de tempo', () => {
     expect(a?.bpm).toBeCloseTo(122.7, 1);
     expect(a?.key?.mode).toBe('major');
     expect(a?.durationSec).toBe(320);
+    expect(a?.structure).toBeUndefined();
+  });
+
+  it('garde l’énergie des mesures et en tire la structure', () => {
+    const E = [...Array(8).fill(-20), ...Array(48).fill(-10), ...Array(8).fill(-21)];
+    const beats = grid(120, 4 * E.length + 1);
+    const a = buildAnalysis({ beats, downbeats: beats.filter((_, i) => i % 4 === 0), chroma: C_MAJOR_CHROMA, duration: 140, barEnergy: E });
+    expect(a?.barEnergy).toHaveLength(64);
+    expect(a?.structure).toMatchObject({ introEndBar: 8, outroStartBar: 56 });
+    expect(a).not.toHaveProperty('drops');
+  });
+});
+
+describe('analyse : file d’attente', () => {
+  const urgent = new Set(['cur', 'next']);
+  const isUrgent = (j: string) => urgent.has(j);
+
+  it('fait passer le morceau en cours et le suivant devant les analyses en masse', () => {
+    const q = ['s1', 's2', 's3'];
+    enqueue(q, 'next', true, isUrgent);
+    enqueue(q, 'cur', true, isUrgent);
+    expect(q).toEqual(['next', 'cur', 's1', 's2', 's3']);
+  });
+
+  it('remonte une analyse déjà en attente quand elle devient urgente, sans doublon', () => {
+    const q = ['s1', 's2', 'next'];
+    enqueue(q, 'next', true, isUrgent);
+    expect(q).toEqual(['next', 's1', 's2']);
+    enqueue(q, 's1', false, isUrgent);
+    expect(q).toEqual(['next', 's1', 's2']);
+    enqueue(q, 's4', false, isUrgent);
+    expect(q.at(-1)).toBe('s4');
   });
 });

@@ -71,10 +71,13 @@ export function cachedFile(pageUrl: string, acodec: string): string | undefined 
  * Télécharge la source dans le cache (une seule fois même si plusieurs appels se croisent).
  * Résout le chemin du fichier, ou undefined si le cache est désactivé ou le téléchargement a échoué.
  */
-/** Tempo, temps forts, tonalité : en arrière-plan, une analyse à la fois. Une erreur est journalisée, jamais avalée. */
-export function startAnalysis(pageUrl: string, file: string): void {
+/**
+ * Tempo, temps forts, tonalité : en arrière-plan, une analyse à la fois. Une erreur est journalisée, jamais avalée.
+ * `urgent` : morceau en cours ou suivant, analysé avant les autres.
+ */
+export function startAnalysis(pageUrl: string, file: string, urgent = false): void {
   try {
-    void analyzeTrack(pageUrl, file).catch((e: Error) => console.warn(`[dj] analyse interrompue (${pageUrl}) : ${e.message}`));
+    void analyzeTrack(pageUrl, file, { urgent }).catch((e: Error) => console.warn(`[dj] analyse interrompue (${pageUrl}) : ${e.message}`));
   } catch (e) {
     console.warn(`[dj] analyse non lancée (${pageUrl}) : ${(e as Error).message}`);
   }
