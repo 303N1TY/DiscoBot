@@ -39,7 +39,7 @@ async function authenticate(): Promise<{ accessToken: string; instanceId: string
 }
 
 type ServerMsg =
-  | { t: 'welcome'; user: { id: string; name: string }; guild: { id: string; name: string } }
+  | { t: 'welcome'; user: { id: string; name: string }; guild: { id: string; name: string }; build?: string }
   | { t: 'state'; state: PlayerView | null; s: number; resume?: ResumeView | null }
   | { t: 'lyrics'; lyrics: LyricsView | null }
   | { t: 'game'; game: GameView | null }
@@ -91,6 +91,12 @@ class Socket implements Backend {
   private onMessage(m: ServerMsg): void {
     switch (m.t) {
       case 'welcome':
+        // Le bot a été mis à jour pendant que l'écran était ouvert : on recharge pour avoir le nouveau front.
+        if (m.build && import.meta.url.includes('/assets/') && !import.meta.url.endsWith(`/${m.build}`) && sessionStorage.getItem('reloadedFor') !== m.build) {
+          // Une seule fois par version : jamais de boucle si un cache sert encore l'ancienne page.
+          sessionStorage.setItem('reloadedFor', m.build);
+          return location.reload();
+        }
         return setState({ status: 'open', user: m.user, guild: m.guild });
       case 'state':
         return setState({ player: m.state, resume: m.resume ?? null, receivedAt: Date.now() });

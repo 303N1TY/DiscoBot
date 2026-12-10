@@ -9,7 +9,7 @@
  * l'instance d'Activity aussi (avec le jeton du bot), et chaque action revérifie que la
  * personne est dans le salon vocal du bot.
  */
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { extname, join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -25,7 +25,7 @@ import { runAction, type PlayerAction } from '../player/actions.js';
 import { coverUrl, getPlayer, type GuildPlayer } from '../player/GuildPlayer.js';
 import { musicUrl, searchSongs } from '../sources/ytmusic.js';
 import { roomProfile } from '../stats/room.js';
-import { allowedImage, staticPath, stripProxy } from './http.js';
+import { allowedImage, frontBuild, staticPath, stripProxy } from './http.js';
 import { lyricsView, proxied, snapshot } from './state.js';
 
 const API = 'https://discord.com/api/v10';
@@ -103,6 +103,15 @@ async function relayImage(u: URL, res: ServerResponse): Promise<void> {
   if (!r?.ok || !r.body || !type.startsWith('image/')) return json(res, 502, { error: 'image indisponible' });
   res.writeHead(200, { 'content-type': type, 'cache-control': 'public, max-age=86400' });
   Readable.fromWeb(r.body as import('node:stream/web').ReadableStream).pipe(res);
+}
+
+/** Version du front servi : un écran resté ouvert pendant une mise à jour se recharge en la voyant changer. */
+function currentBuild(): string | undefined {
+  try {
+    return frontBuild(readFileSync(join(config.activity.staticDir, 'index.html'), 'utf8'));
+  } catch {
+    return undefined;
+  }
 }
 
 function serveStatic(u: URL, res: ServerResponse): void {
@@ -247,7 +256,7 @@ class Conn {
     this.userId = user.id;
     this.guild = guild;
     this.instanceChannelId = inst.location?.channel_id;
-    this.send({ t: 'welcome', user: { id: member.id, name: member.displayName }, guild: { id: guild.id, name: guild.name } });
+    this.send({ t: 'welcome', user: { id: member.id, name: member.displayName }, guild: { id: guild.id, name: guild.name }, build: currentBuild() });
     this.sync();
     // Aucun lecteur : sync() n'a rien envoyé, l'écran doit quand même sortir de l'attente.
     if (!this.attached) this.sendState();
