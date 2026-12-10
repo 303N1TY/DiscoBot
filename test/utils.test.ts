@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { proxied } from '../src/activity/state.js';
 import { isOpus, volumeToDb } from '../src/audio/pipeline.js';
 import { shuffleInPlace } from '../src/commands/shared.js';
 import { musicUrl, videoIdFrom } from '../src/sources/ytmusic.js';
@@ -11,6 +12,10 @@ describe('utilitaires', () => {
     expect([...out].sort((x, y) => x - y)).toEqual(a);
   });
 
+  it('proxied fait passer les images par le serveur de l’Activity', () => {
+    expect(proxied(undefined)).toBeUndefined();
+    expect(proxied('https://i.ytimg.com/a b.jpg')).toBe('/.proxy/img?u=https%3A%2F%2Fi.ytimg.com%2Fa%20b.jpg');
+  });
 
   it('isOpus et volumeToDb', () => {
     expect(isOpus('OPUS')).toBe(true);

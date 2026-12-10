@@ -16,8 +16,9 @@ import {
 import { deleteSession } from '../cache/store.js';
 import { getGame } from '../game/blindtest.js';
 import { getPlayer, type GuildPlayer } from '../player/GuildPlayer.js';
-import { card, LOOP_TEXT, RADIO_TEXT, renderAudioInfo, renderItem, renderQueue } from '../player/panel.js';
-import { skipFor } from './music.js';
+import { card, renderAudioInfo, renderItem, renderQueue } from '../player/panel.js';
+import { activityEnabled } from '../config.js';
+import { runAction, type PlayerAction } from '../player/actions.js';
 import { controllable, ephemeral, isPrivileged, playQuery, resumeSession, sendable, V2_EPHEMERAL } from './shared.js';
 import { favoriteToggleText } from './social.js';
 
@@ -137,51 +138,44 @@ async function playerButton(i: Btn, action: string, arg?: string): Promise<unkno
     return i.reply(ephemeral(favoriteToggleText(i.user.id, cur.item)));
   }
 
+  if (action === 'screen') return openScreen(i);
+
   const p = await controllable(i);
   if (!p) return;
-  const done = async (note?: string) => {
-    if (note) p.note(note);
-    else p.refreshPanel();
-    if (!i.replied && !i.deferred) await i.deferUpdate();
-  };
+  const a = buttonAction(action, arg);
+  if (!a) return;
+  // Les actions longues (retour en arrière, arrêt) : on accuse réception tout de suite.
+  if (a.type === 'prev' || a.type === 'stop') await i.deferUpdate();
+  const r = await runAction(p, { id: i.user.id, name: who, privileged: isPrivileged(i.member) }, a);
+  if (r.reply && a.type !== 'prev') return i.reply(ephemeral(r.reply));
+  if (a.type !== 'stop') p.refreshPanel();
+  if (!i.replied && !i.deferred) await i.deferUpdate();
+}
 
+function buttonAction(action: string, arg?: string): PlayerAction | undefined {
   switch (action) {
-    case 'toggle': {
-      const wasPaused = p.paused;
-      p.togglePause();
-      return done(wasPaused ? `▶️ ${who} a relancé la lecture` : `⏸️ ${who} a mis en pause`);
-    }
-    case 'skip': {
-      const msg = skipFor(p, i.user.id, who, isPrivileged(i.member));
-      if (msg.startsWith('🗳️')) return i.reply(ephemeral(msg));
-      return done();
-    }
-    case 'prev': {
-      await i.deferUpdate();
-      const r = await p.previous();
-      return done(r === 'previous' ? `⏮️ ${who} est revenu au morceau précédent` : r === 'restart' ? `⏮️ ${who} a relancé le morceau du début` : undefined);
-    }
+    case 'toggle':
+    case 'skip':
+    case 'prev':
     case 'stop':
-      await i.deferUpdate();
-      return p.destroy('user');
     case 'shuffle':
-      p.shuffle();
-      return done(`🔀 ${who} a mélangé la file`);
-    case 'loop': {
-      const m = p.cycleLoop();
-      return done(`${m === 'off' ? '➡️' : m === 'track' ? '🔂' : '🔁'} ${who} : ${LOOP_TEXT[m].replace(/^\S+ /, '').toLowerCase()}`);
-    }
-    case 'radio': {
-      const m = arg === 'similar' || arg === 'room' ? arg : undefined;
-      if (m) p.setRadio(m);
-      const mode = m ?? p.cycleRadio();
-      return done(`📻 ${who} : ${RADIO_TEXT[mode].replace(/^📻 /, '')}`);
-    }
-    case 'karaoke': {
-      const on = !p.settings.karaoke;
-      p.setKaraoke(on);
-      return done(`🎤 ${who} a ${on ? 'lancé' : 'coupé'} le karaoké`);
-    }
+    case 'loop':
+    case 'karaoke':
+      return { type: action };
+    case 'radio':
+      return { type: 'radio', mode: arg === 'similar' || arg === 'room' ? arg : undefined };
+  }
+}
+
+/** Ouvre l'écran du lecteur (Activity) dans le salon. */
+async function openScreen(i: Btn): Promise<unknown> {
+  if (!activityEnabled()) {
+    return i.reply(ephemeral('L’écran n’est pas activé sur ce bot (voir « Activity » dans le README).'));
+  }
+  try {
+    return await i.launchActivity();
+  } catch (e) {
+    return i.reply(ephemeral(`Impossible d’ouvrir l’écran : ${(e as Error).message}`));
   }
 }
 

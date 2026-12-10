@@ -46,6 +46,13 @@ export const config = {
   ffmpegPath: str('FFMPEG_PATH') ?? 'ffmpeg',
   ytdlpPath: str('YTDLP_PATH') ?? 'yt-dlp',
   dataDir: resolve(str('DATA_DIR') ?? './data'),
+  activity: {
+    /** Secret OAuth2 de l'application : sans lui, l'Activity est désactivée. */
+    clientSecret: str('DISCORD_CLIENT_SECRET'),
+    port: num('ACTIVITY_PORT', 8787),
+    /** Dossier du front compilé (activity/dist). */
+    staticDir: resolve(str('ACTIVITY_DIST') ?? './activity/dist'),
+  },
 };
 
 export function requireDiscord(): { token: string; appId: string } {
@@ -53,4 +60,9 @@ export function requireDiscord(): { token: string; appId: string } {
     throw new Error('DISCORD_TOKEN et DISCORD_APP_ID sont requis (voir .env.example)');
   }
   return { token: config.discordToken, appId: config.discordAppId };
+}
+
+/** L'écran du lecteur (Activity Discord) n'est servi que si le secret OAuth2 est fourni. */
+export function activityEnabled(): boolean {
+  return Boolean(config.activity.clientSecret && config.discordAppId);
 }

@@ -10,6 +10,10 @@ if (config.devGuildId) {
   await rest.put(Routes.applicationGuildCommands(appId, config.devGuildId), { body });
   console.log(`${body.length} commandes enregistrées sur le serveur ${config.devGuildId}`);
 } else {
-  await rest.put(Routes.applicationCommands(appId), { body });
+  // Activities activées : Discord crée une commande « Entry Point » (type 4) qu'un remplacement
+  // global doit conserver, sinon il refuse la requête.
+  const existing = (await rest.get(Routes.applicationCommands(appId))) as Array<{ type: number }>;
+  const entry = existing.filter((c) => c.type === 4);
+  await rest.put(Routes.applicationCommands(appId), { body: [...body, ...entry] });
   console.log(`${body.length} commandes enregistrées globalement (visibles d'ici ~1 h)`);
 }
