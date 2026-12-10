@@ -15,6 +15,7 @@ import {
   type MessageActionRowComponentBuilder,
 } from 'discord.js';
 import { getLoudness } from '../cache/db.js';
+import { activityEnabled } from '../config.js';
 import type { QueueItem } from '../types.js';
 import { dim } from '../util/color.js';
 import { esc, fmtTime, progressBar, truncate } from '../util/format.js';
@@ -187,6 +188,11 @@ export function renderPanel(p: GuildPlayer) {
     btn('player:add', '➕', ButtonStyle.Primary),
   );
   c.addActionRowComponents(row1, row2);
+  if (activityEnabled()) {
+    c.addActionRowComponents(
+      new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(btn('player:screen', '🖥️', ButtonStyle.Primary, { label: 'Ouvrir l’écran' })),
+    );
+  }
   if (p.queue.length) c.addActionRowComponents(queueSelect(p, 0, 'player:pick'));
 
   return { components: [c] };

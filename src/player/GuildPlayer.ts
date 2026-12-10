@@ -1,4 +1,5 @@
 ﻿import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import {
   AudioPlayerStatus,
   createAudioPlayer,
@@ -97,6 +98,10 @@ export class GuildPlayer {
   lyricIndex = -1;
   /** Partie en cours (blind test) : le lecteur ne gère plus la file lui-même. */
   game?: { name: string; stash: QueueItem[] };
+  /** « change » à chaque changement visible (écran de l'Activity), « destroy » à la fin. */
+  readonly events = new EventEmitter();
+  /** Début de la session (profil du salon : « ce soir »). */
+  readonly createdAt = Date.now();
 
   private readonly player: AudioPlayer;
   private connection?: VoiceConnection;
@@ -133,6 +138,7 @@ export class GuildPlayer {
       karaoke: g.karaoke,
       fair: g.fairQueue,
     };
+    this.events.setMaxListeners(100);
     this.player = createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Pause } });
     this.player.on('error', (e) => console.error(`[player ${guildId}] ${e.message}`));
     this.player.on('stateChange', (oldState, newState) => {
@@ -463,6 +469,8 @@ export class GuildPlayer {
     if (this.connection && this.connection.state.status !== VoiceConnectionStatus.Destroyed) this.connection.destroy();
     void this.closePanel();
     this.onDestroy(this.guildId);
+    this.events.emit('destroy');
+    this.events.removeAllListeners();
   }
 
   // ------------------------------------------------------------------ blind test
@@ -591,6 +599,12 @@ export class GuildPlayer {
     if (this.settings.karaoke) void this.loadLyrics(s.item);
     this.scheduleSessionSave();
     void this.postPanel();
+  }
+
+  /** Charge les paroles du morceau en cours même sans karaoké (écran de l'Activity). */
+  ensureLyrics(): void {
+    const s = this.current;
+    if (s && !s.clip) void this.loadLyrics(s.item);
   }
 
   private async loadLyrics(item: QueueItem): Promise<void> {
@@ -953,6 +967,7 @@ export class GuildPlayer {
   /** Nouveau panneau en bas du salon (l'ancien est supprimé). */
   async postPanel(channel?: SendableChannels): Promise<void> {
     if (channel) this.textChannel = channel;
+    if (!this.destroyed) this.events.emit('change');
     if (!this.textChannel || this.game || this.destroyed) return;
     const old = this.panel;
     this.panel = undefined;
@@ -970,8 +985,14 @@ export class GuildPlayer {
     }
   }
 
+  /** Prévient l'écran de l'Activity sans toucher au panneau (blind test). */
+  changed(): void {
+    if (!this.destroyed) this.events.emit('change');
+  }
+
   /** Met à jour le panneau (regroupe les appels rapprochés). */
   refreshPanel(): void {
+    if (!this.destroyed) this.events.emit('change');
     if (!this.panel || this.destroyed || this.panelDebounce || this.game) return;
     const wait = Math.max(0, 1000 - (Date.now() - this.lastPanelEdit));
     this.panelDebounce = setTimeout(() => {

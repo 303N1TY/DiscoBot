@@ -10,3 +10,5 @@ tools
 Dockerfile
 docker-compose.yml
 README.md
+activity/node_modules
+activity/dist

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanPool, normTitle, pointsFor } from '../src/game/blindtest.js';
+import { cleanPool, matchGuess, normTitle, pointsFor } from '../src/game/blindtest.js';
 import { fairInsert } from '../src/player/fair.js';
 import { lineAt, parseLrc } from '../src/sources/lyrics.js';
 import { planSkips } from '../src/sources/sponsorblock.js';
@@ -73,6 +73,19 @@ describe('blind test', () => {
     expect(pointsFor(0, 20000)).toBe(1000);
     expect(pointsFor(10000, 20000)).toBe(750);
     expect(pointsFor(30000, 20000)).toBe(500);
+  });
+  it('accepte les réponses tapées approximatives, pas les autres', () => {
+    expect(matchGuess('get lucky', 'Get Lucky (feat. Pharrell Williams) - Radio Edit')).toBe(true);
+    expect(matchGuess('la vie en rose', 'La Vie En Rose')).toBe(true);
+    expect(matchGuess('vie en rose', 'La Vie En Rose')).toBe(true);
+    expect(matchGuess('Alors on danse', 'Alors On Danse - Radio Edit')).toBe(true);
+    expect(matchGuess('bohemian rapsody', 'Bohemian Rhapsody')).toBe(true);
+    expect(matchGuess('Tour de france', 'Tour de France')).toBe(true);
+    expect(matchGuess('éléphant', 'Elephant')).toBe(true);
+    expect(matchGuess('one', 'One More Time')).toBe(false);
+    expect(matchGuess('get', 'Get Lucky')).toBe(false);
+    expect(matchGuess('hello', 'Hallo')).toBe(false);
+    expect(matchGuess('', 'Hello')).toBe(false);
   });
 });
 

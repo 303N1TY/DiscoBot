@@ -1,4 +1,13 @@
 # DiscoBot — image de production : Node + ffmpeg (libopus) + yt-dlp + Deno
+
+# Front de l'Activity (écran du salon), compilé à part : seul dist/ part dans l'image.
+FROM node:24-bookworm-slim AS activity
+WORKDIR /activity
+COPY activity/package.json activity/package-lock.json ./
+RUN npm ci
+COPY activity/ ./
+RUN npm run build
+
 FROM node:24-bookworm-slim
 
 # Deno : moteur JS dont yt-dlp a besoin pour YouTube
@@ -21,6 +30,7 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY tsconfig.json ./
 COPY src ./src
 COPY scripts ./scripts
+COPY --from=activity /activity/dist ./activity/dist
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 RUN mkdir -p /data && chown node:node /data && chmod +x /usr/local/bin/docker-entrypoint.sh

@@ -11,8 +11,9 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe('config', () => {
   it('applique les valeurs par défaut', async () => {
-    const { config } = await loadConfig({ DEFAULT_BITRATE_KBPS: '', TARGET_LUFS: '', DEFAULT_QUALITY_MODE: '' });
+    const { config } = await loadConfig({ DEFAULT_BITRATE_KBPS: '', TARGET_LUFS: '', DEFAULT_QUALITY_MODE: '', ACTIVITY_PORT: '' });
     expect(config.audio).toEqual({ defaultBitrateKbps: 0, targetLufs: -14, defaultMode: 'auto' });
+    expect(config.activity.port).toBe(8787);
   });
 
   it('ignore les espaces et traite une valeur vide comme absente', async () => {
@@ -36,4 +37,8 @@ describe('config', () => {
     expect(on.requireDiscord()).toEqual({ token: 't', appId: 'a' });
   });
 
+  it('active l’Activity seulement avec le secret OAuth2 et l’app id', async () => {
+    expect((await loadConfig({ DISCORD_CLIENT_SECRET: '', DISCORD_APP_ID: 'a' })).activityEnabled()).toBe(false);
+    expect((await loadConfig({ DISCORD_CLIENT_SECRET: 's', DISCORD_APP_ID: 'a' })).activityEnabled()).toBe(true);
+  });
 });
