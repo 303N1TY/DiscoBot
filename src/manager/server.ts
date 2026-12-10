@@ -60,19 +60,6 @@ export function startServer(app: App, uiDir: string, key: string, preferredPort:
       await app.tools.installMissing();
       return app.tools.ready ? { ok: true } : { ok: false, message: 'Certains outils n’ont pas pu être installés.' };
     },
-    // Plusieurs minutes : lancé en arrière-plan, l'avancement passe par /api/events.
-    'dj/install': () => {
-      void app.dj.install().then(async () => {
-        // Le bot doit redémarrer pour voir le nouveau Python.
-        if (app.dj.state.status === 'ok' && app.state().process.status === 'online') await app.restartBot();
-      });
-      return { ok: true };
-    },
-    'dj/remove': async () => {
-      await app.dj.remove();
-      if (app.state().process.status === 'online') await app.restartBot();
-      return { ok: true };
-    },
     'tools/detect': async () => {
       await app.tools.detect();
       return { ok: true };

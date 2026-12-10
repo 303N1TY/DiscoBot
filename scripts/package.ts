@@ -31,8 +31,6 @@ mkdirSync(app, { recursive: true });
 
 for (const f of ['package.json', 'package-lock.json', 'tsconfig.json', '.env.example']) copyFileSync(join(root, f), join(app, f));
 cpSync(join(root, 'src'), join(app, 'src'), { recursive: true });
-// Scripts Python du mode DJ (l'application installe leur environnement sur demande).
-cpSync(join(root, 'analysis'), join(app, 'analysis'), { recursive: true });
 cpSync(join(root, 'activity', 'dist'), join(app, 'activity', 'dist'), { recursive: true });
 
 // Dépendances de production, natives comprises (@snazzah/davey) : propres à ce système.

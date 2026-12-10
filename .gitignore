@@ -13,5 +13,5 @@ coverage/
 .env.bak
 release/
 
-# Environnement Python de l’analyse audio (local)
+# Ancien environnement Python du mode DJ (local, à ignorer)
 .venv-analysis/

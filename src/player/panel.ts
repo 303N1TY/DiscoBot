@@ -14,9 +14,6 @@ import {
   ThumbnailBuilder,
   type MessageActionRowComponentBuilder,
 } from 'discord.js';
-import { camelot, type TrackAnalysis } from '../audio/analysis.js';
-import { MAX_TEMPO_GAP } from '../audio/transition.js';
-import { totals as battleTotals } from '../game/battle.js';
 import { getLoudness } from '../cache/db.js';
 import { activityEnabled } from '../config.js';
 import type { QueueItem } from '../types.js';
@@ -61,31 +58,12 @@ export function trackTitle(it: QueueItem, max = 80): string {
 export function qualityBadge(p: GuildPlayer): string {
   const s = p.current;
   if (!s) return '';
-  if (s.transitionUntil && p.elapsedSec() < s.transitionUntil) return '◇ **Transition** · raccord calé sur les temps, encodé une fois';
-  if (s.instrumental) return `◇ **Karaoké sans la voix** · instrumental séparé, Opus ${s.bitrateKbps} kbps`;
   if (s.decision.mode === 'copy') {
     const abr = s.item.stream?.abrKbps;
     return `◆ **Bit-perfect** · Opus${abr ? ` ${abr} kbps` : ''} transmis tel quel`;
   }
   const why = s.decision.reason.replace(/^ré-encodage unique \((.*)\)$/, '$1');
   return `◇ **Encodé une fois** · Opus ${s.bitrateKbps} kbps · ${why}`;
-}
-
-/** Ligne « mode DJ » du panneau : tempo/tonalité du morceau et ce qui se passera à l'enchaînement. Vide si le DJ est inactif. */
-export function djLine(info: { enabled: boolean; transitions: boolean; cur?: TrackAnalysis; next?: TrackAnalysis; hasNext: boolean; failed?: boolean }): string {
-  if (!info.enabled) return '';
-  const tag = (a: TrackAnalysis) => {
-    const k = a.key ? ` · ${camelot(a.key).num}${camelot(a.key).letter}` : '';
-    return `${Math.round(a.bpm)} BPM${k}`;
-  };
-  if (!info.cur) return info.failed ? '🎧 DJ · analyse impossible pour ce morceau (enchaînement classique)' : '🎧 DJ · analyse du morceau en cours…';
-  const bits = [`🎧 DJ · ${tag(info.cur)}`];
-  if (!info.hasNext) return bits.join('');
-  if (!info.transitions) bits.push('transitions coupées');
-  else if (!info.next) bits.push('suivant : analyse en cours…');
-  else if (Math.abs(info.next.bpm - info.cur.bpm) / info.cur.bpm > MAX_TEMPO_GAP) bits.push(`suivant ${tag(info.next)} : tempos trop éloignés, enchaînement classique`);
-  else bits.push(`suivant ${tag(info.next)} : ✓ transition calée prévue`);
-  return bits.join(' · ');
 }
 
 function statusLine(p: GuildPlayer): string {
@@ -97,10 +75,6 @@ function statusLine(p: GuildPlayer): string {
     if (gauge) bits.push(gauge);
   }
   if (p.settings.fair) bits.push('⚖️ File équitable');
-  if (p.battle) {
-    const t = battleTotals(p.battle);
-    bits.push(`⚔️ ${p.battle.a.name} ${t.a} – ${t.b} ${p.battle.b.name}`);
-  }
   if (p.settings.volume !== 1) bits.push(`🔊 ${Math.round(p.settings.volume * 100)} %`);
   if (p.settings.mode !== 'auto') bits.push(`Mode ${p.settings.mode}`);
   return bits.join(' · ');
@@ -179,7 +153,7 @@ export function renderPanel(p: GuildPlayer) {
   c.addSeparatorComponents((sep) => sep.setSpacing(SeparatorSpacingSize.Small));
 
   c.addSectionComponents(
-    new SectionBuilder().addTextDisplayComponents(text(`-# ${[qualityBadge(p), djLine(p.djInfo())].filter(Boolean).join('\n-# ')}`)).setButtonAccessory(btn('player:info', 'ℹ️', ButtonStyle.Secondary, { label: 'Audio' })),
+    new SectionBuilder().addTextDisplayComponents(text(`-# ${qualityBadge(p)}`)).setButtonAccessory(btn('player:info', 'ℹ️', ButtonStyle.Secondary, { label: 'Audio' })),
   );
 
   const next = p.queue[0];
@@ -218,26 +192,7 @@ export function renderPanel(p: GuildPlayer) {
     btn('player:add', '➕', ButtonStyle.Primary),
   );
   c.addActionRowComponents(row1, row2);
-  // Drops repérés par l'analyse : 🔥 saute au prochain, ⏪ Rewind relance le dernier (au vote).
   const row3: Row = new ActionRowBuilder<MessageActionRowComponentBuilder>();
-  if (p.drops().length) {
-    const rv = s.rewindVotes?.size ?? 0;
-    row3.addComponents(
-      btn('player:drop', '🔥', ButtonStyle.Secondary, { label: 'Drop' }),
-      btn('player:rewind', '⏪', ButtonStyle.Secondary, { label: rv ? `Rewind ${rv}/${Math.max(1, Math.min(3, p.listeners().length))}` : 'Rewind !' }),
-    );
-  }
-  // Battle : vote du salon sur le choix en cours.
-  const bp = p.battlePickNow();
-  if (bp && bp.score === undefined) {
-    let up = 0;
-    let down = 0;
-    for (const v of bp.votes.values()) v > 0 ? up++ : down++;
-    row3.addComponents(
-      btn('battle:up', '🔥', ButtonStyle.Success, { label: `Validé ${up}` }),
-      btn('battle:down', '💤', ButtonStyle.Secondary, { label: `Bof ${down}` }),
-    );
-  }
   if (activityEnabled()) row3.addComponents(btn('player:screen', '🖥️', ButtonStyle.Primary, { label: 'Ouvrir l’écran' }));
   if (row3.components.length) c.addActionRowComponents(row3);
   if (p.queue.length) c.addActionRowComponents(queueSelect(p, 0, 'player:pick'));

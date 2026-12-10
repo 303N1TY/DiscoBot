@@ -445,30 +445,6 @@ p {
   border-color: color-mix(in srgb, var(--accent) 70%, transparent);
   background: color-mix(in srgb, var(--accent) 22%, transparent);
 }
-.dj {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.04);
-}
-.dj.mixing {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-}
-.dj-line {
-  font-size: 13px;
-  color: var(--muted);
-  text-align: center;
-}
-.dj-tag {
-  color: var(--text);
-  font-weight: 600;
-}
-.chip:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
 .resume {
   display: flex;
   align-items: center;

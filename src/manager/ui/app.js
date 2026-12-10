@@ -199,42 +199,6 @@ const TOOL_INFO = {
   deno: 'Nécessaire à yt-dlp pour lire YouTube.',
 };
 
-function djCard() {
-  const d = S.dj;
-  const installing = d.status === 'installing';
-  const pill =
-    d.status === 'ok'
-      ? `<span class="pill ok">Activé</span>`
-      : installing
-        ? `<span class="pill warn busy">Installation</span>`
-        : d.status === 'error'
-          ? `<span class="pill bad">Échec</span>`
-          : `<span class="pill">Désactivé</span>`;
-  const body =
-    d.status === 'ok'
-      ? `<div class="note ok">Le bot analyse chaque morceau (tempo, tonalité, drops) et enchaîne en mixant quand les tempos s’accordent. Dans Discord : boutons 🔥 Drop et ⏪ Rewind, <code>/soiree</code>, <code>/battle</code>, <code>/config transitions</code>.</div>`
-      : installing
-        ? `<p class="small"><strong>Étape ${d.stepIndex}/${d.stepCount} : ${esc(d.step ?? '')}</strong></p>
-           <progress max="${d.stepCount}" value="${(d.stepIndex ?? 1) - 1}"></progress>
-           <p class="small muted mono">${esc(d.detail ?? '')}</p>
-           <p class="small muted">Environ 1 Go à télécharger : de 1 à 15 minutes selon ta connexion. Tu peux laisser cette page ouverte et continuer à utiliser le bot.</p>`
-        : `<p class="small muted">Transitions calées sur le temps entre les morceaux, radio qui apprend du salon, <code>/soiree</code>, <code>/battle</code>, karaoké sans la voix, blind test a cappella.
-           Demande environ 1 Go d’espace. Rien n’est installé ailleurs que dans le dossier de DiscoBot.</p>`;
-  const actions =
-    d.status === 'ok'
-      ? `<button class="link" data-action="dj-remove" ${busy('dj/remove') ? 'disabled' : ''}>Désinstaller</button>`
-      : installing
-        ? ''
-        : `<button class="primary" data-action="dj-install">${d.status === 'error' ? 'Réessayer' : 'Activer le mode DJ'}</button>`;
-  return `<div class="card">
-    <div class="row between"><h2>🎧 Mode DJ</h2>${pill}</div>
-    ${body}
-    ${d.status === 'error' ? `<div class="note bad">${esc(d.error ?? '')}</div>` : ''}
-    ${err('dj/install')}${err('dj/remove')}
-    ${actions ? `<div class="actions start">${actions}</div>` : ''}
-  </div>`;
-}
-
 function toolsList() {
   return `<ul class="list">${S.tools
     .map((t) => {
@@ -424,8 +388,6 @@ function dashboard() {
     ${err('settings/autostart')}
   </div>
 
-  ${djCard()}
-
   <div class="card">
     <div class="row between"><h2>Outils</h2>
       <div class="row"><button class="link" data-action="tools-detect">Revérifier</button>
@@ -501,14 +463,6 @@ const handlers = {
   },
   'tools-install': () => call('tools/install'),
   'tools-detect': () => call('tools/detect'),
-  'dj-install': async () => {
-    await call('dj/install');
-  },
-  'dj-remove': async () => {
-    if (!confirm('Désinstaller le mode DJ ? (environ 1 Go libéré)')) return;
-    const r = await call('dj/remove');
-    if (r.ok) toast('Mode DJ désinstallé.');
-  },
   'ytdlp-update': async () => {
     const r = await call('tools/update-ytdlp');
     if (r.ok) toast('yt-dlp est à jour.');

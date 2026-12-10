@@ -114,11 +114,6 @@ export async function handleButton(i: Btn): Promise<unknown> {
       return blindtestButton(i, a!, b!, c);
     case 'session':
       return sessionButton(i, a!);
-    case 'battle': {
-      const p = await controllable(i);
-      if (!p) return;
-      return i.reply(ephemeral(p.battleVote(i.user.id, a === 'up' ? 1 : -1)));
-    }
   }
 }
 
@@ -166,8 +161,6 @@ function buttonAction(action: string, arg?: string): PlayerAction | undefined {
     case 'shuffle':
     case 'loop':
     case 'karaoke':
-    case 'drop':
-    case 'rewind':
       return { type: action };
     case 'radio':
       return { type: 'radio', mode: arg === 'similar' || arg === 'room' ? arg : undefined };

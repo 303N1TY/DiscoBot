@@ -1,7 +1,7 @@
 /**
  * Cache de fichiers audio sources, sans transcodage (le conteneur d'origine est gardé tel quel).
- * Sert la lecture (seek local, pas de nouvel appel à yt-dlp), la mesure de loudness et, plus tard,
- * l'analyse (tempo, temps forts) et les transitions. Éviction LRU sur la date de dernier accès (mtime).
+ * Sert la lecture (seek local, pas de nouvel appel à yt-dlp) et la mesure de loudness.
+ * Éviction LRU sur la date de dernier accès (mtime).
  */
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -10,7 +10,6 @@ import { join } from 'node:path';
 import { config } from '../config.js';
 import { downloadArgs } from '../sources/ytdlp.js';
 import type { StreamInfo } from '../types.js';
-import { analyzeTrack } from './analysis.js';
 
 const dir = () => join(config.dataDir, 'audio');
 const inFlight = new Map<string, Promise<string | undefined>>();
@@ -71,22 +70,10 @@ export function cachedFile(pageUrl: string, acodec: string): string | undefined 
  * Télécharge la source dans le cache (une seule fois même si plusieurs appels se croisent).
  * Résout le chemin du fichier, ou undefined si le cache est désactivé ou le téléchargement a échoué.
  */
-/** Tempo, temps forts, tonalité : en arrière-plan, une analyse à la fois. Une erreur est journalisée, jamais avalée. */
-export function startAnalysis(pageUrl: string, file: string): void {
-  try {
-    void analyzeTrack(pageUrl, file).catch((e: Error) => console.warn(`[dj] analyse interrompue (${pageUrl}) : ${e.message}`));
-  } catch (e) {
-    console.warn(`[dj] analyse non lancée (${pageUrl}) : ${(e as Error).message}`);
-  }
-}
-
 export function ensureCached(pageUrl: string, stream: StreamInfo): Promise<string | undefined> {
   if (!cacheEnabled()) return Promise.resolve(undefined);
   const hit = cachedFile(pageUrl, stream.acodec);
-  if (hit) {
-    startAnalysis(pageUrl, hit);
-    return Promise.resolve(hit);
-  }
+  if (hit) return Promise.resolve(hit);
   const pending = inFlight.get(pageUrl);
   if (pending) return pending;
 
@@ -117,7 +104,6 @@ export function ensureCached(pageUrl: string, stream: StreamInfo): Promise<strin
       } catch (e) {
         console.warn(`[cache] nettoyage impossible : ${(e as Error).message}`);
       }
-      startAnalysis(pageUrl, final);
       resolve(final);
       resolve(undefined);
     });

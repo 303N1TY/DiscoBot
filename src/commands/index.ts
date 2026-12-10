@@ -1,6 +1,5 @@
 import type { AutocompleteInteraction, RESTPostAPIApplicationCommandsJSONBody } from 'discord.js';
 import { configCmd } from './config.js';
-import { battleCmd, soiree } from './dj.js';
 import { blindtest } from './game.js';
 import { contextMenus } from './interactions.js';
 import { audio, lecteur, paroles, play, reprendre, seek, skip, stop } from './music.js';
@@ -13,7 +12,7 @@ export { handleButton, handleContextMenu, handleModal, handleSelect } from './in
 export const commands: Command[] = [
   play, skip, stop, seek, lecteur, reprendre,
   file, radio, favoris, playlist, paroles, audio,
-  blindtest, bilan, configCmd, soiree, battleCmd,
+  blindtest, bilan, configCmd,
 ];
 export const commandMap = new Map(commands.map((c) => [c.data.name, c]));
 

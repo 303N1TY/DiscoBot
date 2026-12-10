@@ -1,6 +1,6 @@
 import { deflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { appDataDir, autostartFile, binName, djInstallSteps, findChecksum, parseBotLine, toolDownload, uvDownload, venvPython } from '../src/manager/platform.js';
+import { appDataDir, autostartFile, binName, findChecksum, parseBotLine, toolDownload } from '../src/manager/platform.js';
 import { allowedHost } from '../src/manager/server.js';
 import { extractZipEntry } from '../src/manager/zip.js';
 
@@ -144,28 +144,5 @@ describe('serveur local', () => {
     expect(allowedHost('127.0.0.1:80', 47380)).toBe(false);
     expect(allowedHost('evil.example:47380', 47380)).toBe(false);
     expect(allowedHost(undefined, 47380)).toBe(false);
-  });
-});
-
-describe('mode DJ de l’application', () => {
-  it('télécharge uv au bon format, avec sa somme de contrôle', () => {
-    const win = uvDownload('win32', 'x64')!;
-    expect(win).toMatchObject({ kind: 'zip', entry: 'uv.exe', sumsName: 'uv-x86_64-pc-windows-msvc.zip' });
-    expect(win.sumsUrl).toBe(`${win.url}.sha256`);
-    expect(uvDownload('darwin', 'arm64')?.url).toMatch(/uv-aarch64-apple-darwin\.tar\.gz$/);
-    expect(uvDownload('linux', 'x64')?.kind).toBe('raw');
-    expect(uvDownload('aix', 'x64')).toBeUndefined();
-  });
-
-  it('trouve le Python de l’environnement selon le système', () => {
-    expect(venvPython('C:\\d\\venv', 'win32')).toBe('C:\\d\\venv\\Scripts\\python.exe');
-    expect(venvPython('/d/venv', 'linux')).toBe('/d/venv/bin/python');
-  });
-
-  it('installe torch en version CPU avant les bibliothèques d’analyse', () => {
-    const steps = djInstallSteps('/v', '/v/bin/python', '/app/analysis/requirements.txt');
-    expect(steps.map((s) => s.args[0])).toEqual(['venv', 'pip', 'pip']);
-    expect(steps[1]!.args).toContain('https://download.pytorch.org/whl/cpu');
-    expect(steps[2]!.args.at(-1)).toBe('/app/analysis/requirements.txt');
   });
 });

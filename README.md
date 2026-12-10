@@ -66,7 +66,7 @@ Pochette, forme d’onde cliquable, paroles plein écran, visualiseur, file en g
 <td valign="top">
 
 ### 🎉 Fait pour les soirées
-**Mode DJ** : enchaînements calés sur le temps, radio qui apprend du salon, `/soiree` et `/battle`.
+**Radio du salon** qui apprend de vos goûts et reste dans l’ambiance.
 **Blind test** avec buzzer et saisie libre, **réactions horodatées**, file **équitable**, bilan de la semaine.
 
 </td>
@@ -173,11 +173,9 @@ est guidée par l’application : voir [Écran du salon](docs/INSTALLATION.md#é
 | `/playlist save\|load\|list\|delete` | |
 | `/paroles [recherche]` | |
 | `/audio volume\|qualite` | un volume ≠ 100 % oblige à ré-encoder : préférer le volume utilisateur Discord |
-| `/blindtest lancer source [manches] [duree] [acapella]` · `stop` · `classement` | source : favoris du salon, classiques du serveur, playlist sauvegardée ou lien ; `acapella` : on n’entend que la voix (mode DJ) |
-| `/soiree arc duree` | réordonne la file selon un arc d’énergie : montée, plateau, descente ou vagues (mode DJ) |
-| `/battle debut\|choisir\|score\|fin` | deux équipes choisissent à tour de rôle, le salon vote 🔥/💤 sur le panneau |
+| `/blindtest lancer source [manches] [duree]` · `stop` · `classement` | source : favoris du salon, classiques du serveur, playlist sauvegardée ou lien |
 | `/bilan [periode]` | tops, DJ du serveur, défricheur, heure de pointe, morceau mal-aimé |
-| `/config` (gérer le serveur) | salon de requêtes, bilan hebdo (lundi 10 h), vote, SponsorBlock, `transitions`, `edit`, `karaoke-sans-voix` |
+| `/config` (gérer le serveur) | salon de requêtes, bilan hebdo (lundi 10 h), vote, SponsorBlock |
 
 ### Extras
 
@@ -187,44 +185,12 @@ est guidée par l’application : voir [Écran du salon](docs/INSTALLATION.md#é
 - **Salon de requêtes** (`/config salon-requetes`) : tout message posté dans ce salon est ajouté à la file.
   Nécessite d’activer **Message Content Intent** (portail développeur → *Bot*) ; sans lui, le bot démarre quand même, sans cette fonction.
 - **Radio qui apprend** : la radio du salon note chaque candidat d’après les écoutes complètes, les skips et ce qui a
-  bien suivi le morceau en cours, en ne comptant que les personnes casque ouvert. Une personne qui arrive entend vite un
-  de ses favoris ; une jauge d’ambiance s’affiche sur le panneau.
+  bien suivi le morceau en cours, en ne comptant que les personnes casque ouvert. Elle **reste dans l’ambiance** : le
+  morceau suivant doit aller avec celui qui joue (proche selon YouTube Music : même titre « à suivre » ou même univers
+  d’artistes). Les favoris de chacun passent quand ils s’enchaînent bien, sinon un morceau proche fait le pont ; un
+  changement d’ambiance n’arrive que faute de mieux. Une personne qui arrive entend vite un de ses favoris (parmi ceux qui
+  vont avec la musique en cours) ; une jauge d’ambiance s’affiche sur le panneau.
 - **Permissions conseillées** : *Définir le statut du salon vocal* et *Ajouter des réactions*. Le lien d’invitation les inclut.
-
-## Mode DJ (facultatif)
-
-Avec un Python d’analyse installé, le bot mesure le **tempo**, la **tonalité** (roue Camelot), les **drops** et
-l’intro/outro de chaque morceau mis en cache, puis s’en sert pour mixer :
-
-- **Transitions calées sur le temps** (`/config transitions`, actif par défaut) : coupe sur un début de phrase,
-  tempo de A ajusté, échange des basses à mi-parcours. Seul le raccord (~16 s) est encodé : A et B restent
-  transmis bit à bit. Au-delà de 6 % d’écart de tempo, ou sans analyse, l’enchaînement classique est gardé.
-- **🔥 Drop** saute au prochain drop ; **⏪ Rewind** (3 votes) revient au dernier.
-- **Mode Edit** (`/config edit`) : raccourcit les intros et outros trop longues.
-- **Séparation des voix** (demucs, `STEMS=1`) : la voix de A s’efface pendant la transition,
-  `/config karaoke-sans-voix` joue l’instrumental, `/blindtest … acapella:true` ne garde que la voix.
-
-Activation :
-
-- **Application** (`npm run app` ou paquet) : carte **🎧 Mode DJ** du tableau de bord → « Activer le mode DJ ».
-  L'application télécharge un Python privé et les bibliothèques (~1 Go) dans son dossier, puis redémarre le bot.
-- **Docker** : l'installeur pose la question ; sinon `WITH_ANALYSIS=1` dans `.env`, puis `npm run up`
-  (modèles téléchargés dans le volume, `/data/models`).
-- **Code source** :
-
-  ```bash
-  python -m venv .venv-analysis
-  .venv-analysis/Scripts/pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple   # bin/ sous Linux/macOS
-  .venv-analysis/Scripts/pip install -r analysis/requirements.txt
-  ```
-
-  puis dans `.env` : `ANALYSIS_PYTHON=.venv-analysis/Scripts/python.exe` (`.venv-analysis/bin/python` sous Linux/macOS).
-
-Une fois actif, une ligne **🎧 DJ** apparaît sous le morceau, sur le panneau et sur l'écran du salon : tempo, tonalité
-(Camelot) et ce qui se passera à l'enchaînement (« ✓ transition calée prévue », ou pourquoi non). L'analyse d'un morceau
-prend ~10 s en tâche de fond. Les réglages (transitions, mode Edit, karaoké sans la voix) se changent avec `/config`
-ou depuis l'écran du salon.
-Le cache des fichiers audio (`AUDIO_CACHE_MB`, 3 Go par défaut) est nécessaire au mode DJ.
 
 ## La qualité audio, en chiffres
 

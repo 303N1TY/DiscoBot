@@ -4,8 +4,6 @@
  */
 import { skipFor } from '../commands/music.js';
 import type { GuildPlayer, RadioMode } from './GuildPlayer.js';
-import { guildSettings, updateGuildSettings } from '../cache/store.js';
-import { fmtTime } from '../util/format.js';
 import { LOOP_TEXT, RADIO_TEXT } from './panel.js';
 
 export interface Actor {
@@ -23,18 +21,11 @@ export type PlayerAction =
   | { type: 'loop' }
   | { type: 'radio'; mode?: RadioMode }
   | { type: 'karaoke' }
-  | { type: 'drop' }
-  | { type: 'rewind' }
-  | { type: 'dj'; setting: DjSetting }
   | { type: 'fair' }
   | { type: 'seek'; sec: number }
   | { type: 'move'; id: string; to: number }
   | { type: 'remove'; id: string }
   | { type: 'playNow'; id: string };
-
-/** Réglages du mode DJ modifiables depuis l'écran (mêmes que `/config`). */
-export type DjSetting = 'transitions' | 'edit' | 'karaokeNoVocals';
-const DJ_TEXT: Record<DjSetting, string> = { transitions: 'les transitions DJ', edit: 'le mode Edit', karaokeNoVocals: 'le karaoké sans la voix' };
 
 export interface ActionResult {
   /** Message à montrer à la seule personne qui a agi (vote enregistré, refus...). */
@@ -86,30 +77,6 @@ export async function runAction(p: GuildPlayer, who: Actor, a: PlayerAction): Pr
       const on = !p.settings.karaoke;
       p.setKaraoke(on);
       p.note(`🎤 ${n} a ${on ? 'lancé' : 'coupé'} le karaoké`);
-      return {};
-    }
-    case 'drop': {
-      const t = await p.jumpToDrop();
-      if (t === undefined) return { reply: 'Pas de drop repéré plus loin dans ce morceau.' };
-      p.note(`🔥 ${n} a sauté au drop (${fmtTime(t)})`);
-      return {};
-    }
-    case 'rewind': {
-      const r = await p.voteRewind(who.id);
-      if (r.at === undefined) return { reply: 'Pas encore de drop à relancer dans ce morceau.' };
-      if (r.done) p.note(`⏪ Rewind ! Le salon relance le drop (${fmtTime(r.at)})`);
-      else return { reply: `⏪ Vote enregistré : ${r.votes}/${r.needed} pour relancer le drop.` };
-      return {};
-    }
-    case 'dj': {
-      if (!(a.setting in DJ_TEXT)) return { reply: 'Réglage inconnu.' };
-      if (!who.privileged) return { reply: 'Réservé aux personnes qui gèrent les salons (comme `/config`).' };
-      const on = !guildSettings(p.guildId)[a.setting];
-      updateGuildSettings(p.guildId, { [a.setting]: on });
-      // Karaoké en cours : bascule tout de suite entre original et instrumental.
-      if (a.setting === 'karaokeNoVocals' && p.settings.karaoke) p.setKaraoke(true);
-      p.note(`🎧 ${n} a ${on ? 'activé' : 'coupé'} ${DJ_TEXT[a.setting]}`);
-      p.refreshPanel();
       return {};
     }
     case 'fair':

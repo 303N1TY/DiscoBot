@@ -4,6 +4,18 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versions : 
 
 ## [Non publié]
 
+### Modifié
+- Radio du salon : elle reste dans l'ambiance du morceau en cours (liste « à suivre » de YouTube Music, artistes proches) ;
+  les favoris passent quand ils s'enchaînent bien, sinon un morceau proche fait le pont. Accueil des nouveaux venus sur
+  3 choix, équité entre les goûts des personnes présentes. La radio « similaires » part du morceau en cours.
+- Écran du salon : plus de résultats de recherche, dans une liste qui défile.
+
+### Retiré
+- Mode DJ, mis de côté (pas assez mûr) : analyse tempo/tonalité et son Python facultatif (`ANALYSIS_PYTHON`,
+  `WITH_ANALYSIS`, carte de l'application), transitions calées, mode Edit, 🔥 Drop / ⏪ Rewind, `/soiree`, `/battle`,
+  séparation des voix (karaoké sans la voix, blind test a cappella). La radio qui apprend et le cache des fichiers audio
+  restent. La table `analysis` des bases existantes n'est plus lue.
+
 ## [1.0.0] - 2026-12-10
 
 ### Ajouté

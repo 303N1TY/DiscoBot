@@ -27,7 +27,7 @@ export function parseLoudnormOutput(stderr: string): Loudness | undefined {
 export function measureLoudness(pageUrl: string, stream: StreamInfo): Promise<Loudness | undefined> {
   const cached = cache.getLoudness(pageUrl);
   if (cached) {
-    // Loudness déjà connue : le fichier doit quand même entrer dans le cache (seek local, analyse du mode DJ).
+    // Loudness déjà connue : le fichier doit quand même entrer dans le cache (seek local).
     void ensureCached(pageUrl, stream);
     return Promise.resolve(cached);
   }

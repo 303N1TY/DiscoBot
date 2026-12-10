@@ -1,10 +1,6 @@
 services:
   discobot:
-    build:
-      context: .
-      args:
-        # 1 = embarque Python + beat_this/librosa/demucs pour le mode DJ (image ~2 Go de plus)
-        WITH_ANALYSIS: ${WITH_ANALYSIS:-0}
+    build: .
     image: discobot:latest
     container_name: discobot
     restart: unless-stopped

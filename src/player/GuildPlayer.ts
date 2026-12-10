@@ -14,13 +14,7 @@ import { MessageFlags, type GuildMember, type Message, type SendableChannels, ty
 import * as cache from '../cache/db.js';
 import * as store from '../cache/store.js';
 import { config, type QualityMode } from '../config.js';
-import { analysisEnabled, analysisEvents, analysisFailed, getAnalysis, keyCompatibility, type TrackAnalysis, tempoGap } from '../audio/analysis.js';
-import { cachedFile, ensureCached, startAnalysis } from '../audio/filecache.js';
-import { cachedStems, separate, stemsEnabled } from '../audio/stems.js';
-import { lastDrop, nextDrop } from '../audio/structure.js';
-import * as battle from '../game/battle.js';
-import { createSplicedPlayable, renderTransition } from '../audio/splice.js';
-import { packetsToSkip, planTransition, type TransitionPlan } from '../audio/transition.js';
+import { ensureCached } from '../audio/filecache.js';
 import { measureLoudness } from '../audio/loudness.js';
 import { decide, pickBitrateKbps, type Decision } from '../audio/pipeline.js';
 import { createPlayable, type PlayableHandle } from '../audio/stream.js';
@@ -33,7 +27,7 @@ import { accentColor } from '../util/color.js';
 import { fmtTime } from '../util/format.js';
 import { fairInsert } from './fair.js';
 import { heatGauge, pickCandidate, roomHeat, type Candidate, type ScoreContext } from './radioscore.js';
-import { ARC_LABEL, planSoiree, type SoireeArc } from './soiree.js';
+import { artistNames, closePool, neighborhood, roomBoost, similarity } from './continuity.js';
 import { renderClosedPanel, renderPanel } from './panel.js';
 import { showTrack, setVoiceStatus } from './presence.js';
 
@@ -85,23 +79,6 @@ export interface Session {
   /** Passages du milieu déjà sautés. */
   skipped?: Set<number>;
   accent?: number;
-  /** Position de B (s) jusqu'à laquelle le raccord encodé est joué, après une transition de DJ. */
-  transitionUntil?: number;
-  /** Mode Edit : fin anticipée avant une outro trop longue (s). */
-  editEnd?: number;
-  /** Votes ⏪ Rewind (identifiants) sur ce morceau. */
-  rewindVotes?: Set<string>;
-  /** Lecture de l'instrumental (karaoké sans la voix). */
-  instrumental?: boolean;
-}
-
-/** Transition de DJ préparée pour le passage du morceau courant au suivant. */
-interface DjTransition {
-  from: Session;
-  item: QueueItem;
-  plan?: TransitionPlan;
-  ready?: { start: ReturnType<typeof createSplicedPlayable<QueueItem>>['start']; kill: () => void; decision: Decision; bitrateKbps: number };
-  timer?: NodeJS.Timeout;
 }
 
 export interface Activity {
@@ -113,8 +90,12 @@ export class GuildPlayer {
   readonly queue: QueueItem[] = [];
   /** Morceaux déjà joués, le plus récent à la fin. */
   readonly history: QueueItem[] = [];
-  /** Nouveaux arrivants à accueillir avec un de leurs favoris. */
-  private welcome: string[] = [];
+  /** Nouveaux arrivants à accueillir avec un de leurs favoris (prioritaires sur les 3 prochains choix de la radio). */
+  private welcome: Array<{ id: string; picks: number }> = [];
+  /** Radio du salon : à qui appartenaient les favoris joués (équité entre les goûts). */
+  private radioServed: string[][] = [];
+  /** Listes « à suivre » de YouTube Music déjà demandées (par identifiant vidéo). */
+  private readonly relatedCache = new Map<string, Awaited<ReturnType<typeof related>>>();
   readonly settings: PlayerSettings;
   current?: Session;
   /** Dernière action, affichée en bas du panneau (remplace les messages de confirmation). */
@@ -136,9 +117,6 @@ export class GuildPlayer {
   private voice?: VoiceBasedChannel;
   private textChannel?: SendableChannels;
   private preloaded?: Session;
-  private dj?: DjTransition;
-  /** Battle en cours entre deux membres. */
-  battle?: battle.BattleState;
   private preloading = false;
   private advancing = false;
   private seeking = false;
@@ -153,10 +131,6 @@ export class GuildPlayer {
   private panelDebounce?: NodeJS.Timeout;
   private lastPanelEdit = 0;
   private sessionTimer?: NodeJS.Timeout;
-  /** Analyse terminée pour le morceau en cours ou le suivant : ligne DJ à jour sans attendre. */
-  private readonly onAnalysis = (pageUrl: string) => {
-    if (pageUrl === this.current?.item.pageUrl || pageUrl === this.queue[0]?.pageUrl) this.refreshPanel();
-  };
   private sessionDebounce?: NodeJS.Timeout;
 
   constructor(
@@ -174,7 +148,6 @@ export class GuildPlayer {
       fair: g.fairQueue,
     };
     this.events.setMaxListeners(100);
-    analysisEvents.on('done', this.onAnalysis);
     this.player = createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Pause } });
     this.player.on('error', (e) => console.error(`[player ${guildId}] ${e.message}`));
     this.player.on('stateChange', (oldState, newState) => {
@@ -209,15 +182,6 @@ export class GuildPlayer {
     return this.listeners().filter((m) => !m.voice.selfDeaf && !m.voice.serverDeaf);
   }
 
-  /** État du mode DJ pour le panneau : analyses du morceau courant et du suivant. */
-  djInfo(): { enabled: boolean; transitions: boolean; cur?: TrackAnalysis; next?: TrackAnalysis; hasNext: boolean; failed?: boolean } {
-    const cur = this.current?.item.pageUrl ? getAnalysis(this.current.item.pageUrl) : undefined;
-    const nextItem = this.queue[0];
-    const next = nextItem?.pageUrl ? getAnalysis(nextItem.pageUrl) : undefined;
-    const failed = Boolean(this.current?.item.pageUrl && analysisFailed(this.current.item.pageUrl));
-    return { enabled: analysisEnabled(), transitions: store.guildSettings(this.guildId).transitions, cur, next, hasNext: Boolean(nextItem), failed };
-  }
-
   /** Jauge d'ambiance (casques ouverts, skips et réactions des 30 dernières minutes). */
   roomGauge(): string | undefined {
     const present = this.listeners();
@@ -232,148 +196,9 @@ export class GuildPlayer {
     return heatGauge(roomHeat({ present: present.length, deafened, recentFull: mood.full, recentSkips: mood.skips, reactions: mood.reactions }));
   }
 
-  /** Drops du morceau en cours (analyse), vide si inconnus. */
-  drops(): number[] {
-    const u = this.current?.item.pageUrl;
-    return (u && getAnalysis(u)?.drops) || [];
-  }
-
-  /** 🔥 : saute au prochain drop / refrain. */
-  async jumpToDrop(): Promise<number | undefined> {
-    const t = nextDrop(this.drops(), this.elapsedSec());
-    if (t !== undefined) await this.seek(t);
-    return t;
-  }
-
-  /** ⏪ Rewind : il faut 3 votes (ou tout le salon s'il est plus petit) pour relancer le dernier drop. */
-  async voteRewind(userId: string): Promise<{ done: boolean; votes: number; needed: number; at?: number }> {
-    const s = this.current;
-    const at = lastDrop(this.drops(), this.elapsedSec());
-    const needed = Math.max(1, Math.min(3, this.listeners().length));
-    if (!s || at === undefined) return { done: false, votes: 0, needed };
-    s.rewindVotes ??= new Set();
-    s.rewindVotes.add(userId);
-    const votes = s.rewindVotes.size;
-    if (votes < needed) return { done: false, votes, needed, at };
-    s.rewindVotes.clear();
-    await this.seek(at);
-    return { done: true, votes, needed, at };
-  }
-
-  // ------------------------------------------------------------------ mode Soirée
-
-  /**
-   * Réordonne la file selon l'arc choisi. Les morceaux pas encore analysés sont mis en cache et
-   * analysés en arrière-plan (une nouvelle commande les placera mieux) ; ils restent jouables.
-   */
-  soiree(arc: SoireeArc, totalSec?: number): { analysed: number; total: number } {
-    const tracks = this.queue.map((it) => {
-      const an = it.pageUrl ? getAnalysis(it.pageUrl) : undefined;
-      return { id: it.id, durationSec: it.meta.durationSec, bpm: an?.bpm, energy: an?.energy, key: an?.key, requesterId: it.requesterId };
-    });
-    const order = planSoiree(tracks, arc, totalSec);
-    const byId = new Map(this.queue.map((it) => [it.id, it]));
-    this.queue.splice(0, this.queue.length, ...order.map((id) => byId.get(id)!));
-    this.queueChanged();
-    const missing = this.queue.filter((it) => !(it.pageUrl && getAnalysis(it.pageUrl))).slice(0, 15);
-    void (async () => {
-      for (const it of missing) {
-        try {
-          const stream = await prepareItem(it);
-          if (it.pageUrl) await ensureCached(it.pageUrl, stream);
-        } catch {
-          /* morceau introuvable : il sera signalé à la lecture */
-        }
-      }
-    })();
-    this.note(`🎉 Mode Soirée · ${ARC_LABEL[arc]} · ${tracks.length - missing.length}/${tracks.length} morceaux analysés`);
-    return { analysed: tracks.filter((t) => t.energy !== undefined).length, total: tracks.length };
-  }
-
-  // ------------------------------------------------------------------ battle
-
-  startBattle(a: battle.Fighter, b: battle.Fighter, rounds: number): battle.BattleState {
-    this.battle = battle.newBattle(a, b, rounds);
-    this.refreshPanel();
-    return this.battle;
-  }
-
-  endBattle(): void {
-    this.battle = undefined;
-    this.refreshPanel();
-  }
-
-  /** Le morceau choisi passe en tête de file. Retourne le motif d'un refus. */
-  battlePick(userId: string, item: QueueItem): string | undefined {
-    const st = this.battle;
-    if (!st) return 'Aucune battle en cours.';
-    const no = battle.pickRefusal(st, userId);
-    if (no) return no;
-    const side = st.turn;
-    const round = st.picks.filter((p) => p.side === side).length + 1;
-    item.requestedBy = `⚔️ Battle · manche ${round}/${st.rounds} · ${st[side].name}`;
-    battle.recordPick(st, item.id, item.meta.title);
-    // Après les choix de battle déjà en attente, devant le reste de la file.
-    const pending = this.queue.findIndex((it) => !battle.findPick(st, it.id));
-    if (pending < 0) this.enqueue([item], { keepOrder: true });
-    else {
-      this.queue.splice(pending, 0, item);
-      this.enqueue([], { keepOrder: true });
-    }
-    return undefined;
-  }
-
-  battleVote(userId: string, v: 1 | -1): string {
-    const st = this.battle;
-    const it = this.current?.item;
-    if (!st || !it) return 'Aucune battle en cours.';
-    switch (battle.castVote(st, it.id, userId, v)) {
-      case 'self':
-        return 'Pas de vote pour ton propre choix 😉';
-      case 'unknown':
-        return 'Ce morceau ne fait pas partie de la battle.';
-      case 'closed':
-        return 'Ce choix est déjà noté.';
-      default:
-        this.refreshPanel();
-        return v > 0 ? '🔥 Vote enregistré : validé !' : '💤 Vote enregistré : bof.';
-    }
-  }
-
-  /** Choix de battle en cours de lecture (pour le panneau). */
-  battlePickNow(): battle.BattlePick | undefined {
-    const it = this.current?.item;
-    return this.battle && it ? battle.findPick(this.battle, it.id) : undefined;
-  }
-
-  /** Fin d'un morceau : note le choix de battle correspondant et annonce le résultat. */
-  private closeBattlePick(item: QueueItem, prev: QueueItem | undefined, startedAt: number): void {
-    const st = this.battle;
-    if (!st || !battle.findPick(st, item.id)) return;
-    const key = store.trackKey(item);
-    const reactions = store.reactionsFor(this.guildId, key).filter((r) => r.createdAt >= startedAt).length;
-    const anA = prev?.pageUrl ? getAnalysis(prev.pageUrl) : undefined;
-    const anB = item.pageUrl ? getAnalysis(item.pageUrl) : undefined;
-    const pick = battle.closePick(st, item.id, {
-      reactions,
-      tempoGap: anA && anB ? tempoGap(anA.bpm, anB.bpm) : undefined,
-      keyMatch: anA?.key && anB?.key ? keyCompatibility(anA.key, anB.key) : undefined,
-    });
-    if (!pick) return;
-    const t = battle.totals(st);
-    void this.say(`⚔️ **${st[pick.side].name}** marque **${pick.score}** pts avec « ${pick.title} » · ${st.a.name} ${t.a} – ${t.b} ${st.b.name}`);
-    if (battle.battleOver(st)) {
-      const w = battle.winner(st);
-      void this.say(w ? `🏆 **${w.name}** remporte la battle (${t.a} – ${t.b}) !` : `🤝 Égalité parfaite (${t.a} – ${t.b}) !`);
-      this.battle = undefined;
-    } else if (!battle.pickRefusal(st, st[st.turn].id)) {
-      void this.say(`⚔️ À **${st[st.turn].name}** de choisir : \`/battle choisir\``);
-    }
-  }
-
   /** Quelqu'un vient d'arriver : la radio du salon lui passera bientôt un de ses favoris. */
   memberJoined(userId: string): void {
-    if (!this.welcome.includes(userId)) this.welcome.push(userId);
+    if (!this.welcome.some((w) => w.id === userId)) this.welcome.push({ id: userId, picks: 0 });
   }
 
   async join(channel: VoiceBasedChannel, text: SendableChannels): Promise<void> {
@@ -631,11 +456,6 @@ export class GuildPlayer {
     this.settings.karaoke = on;
     store.updateGuildSettings(this.guildId, { karaoke: on });
     if (on && this.current && !this.current.clip) void this.loadLyrics(this.current.item);
-    // Karaoké sans la voix : on passe de la version originale à l'instrumental (et inversement).
-    const s = this.current;
-    if (s && !s.clip && store.guildSettings(this.guildId).karaokeNoVocals && stemsEnabled() && on !== Boolean(s.instrumental)) {
-      void this.restartAt(this.elapsedSec());
-    }
     this.refreshPanel();
   }
 
@@ -663,7 +483,6 @@ export class GuildPlayer {
 
   destroy(reason: DestroyReason = 'user'): void {
     if (this.destroyed) return;
-    analysisEvents.off('done', this.onAnalysis);
     if (reason === 'shutdown') this.saveSessionNow();
     else store.deleteSession(this.guildId);
     this.destroyed = true;
@@ -711,8 +530,8 @@ export class GuildPlayer {
   }
 
   /** Joue un extrait (sans rien révéler : pas de panneau, pas de statut). */
-  async playClip(item: QueueItem, startSec: number, opts: { inputFile?: string } = {}): Promise<void> {
-    const s = await this.createSession(item, startSec, { clip: true, inputFile: opts.inputFile });
+  async playClip(item: QueueItem, startSec: number): Promise<void> {
+    const s = await this.createSession(item, startSec, { clip: true });
     if (this.destroyed || !this.game) {
       s.handle.kill();
       return;
@@ -749,11 +568,7 @@ export class GuildPlayer {
 
   // ------------------------------------------------------------------ lecture
 
-  private async createSession(
-    item: QueueItem,
-    seekSec: number,
-    opts: { forceRefresh?: boolean; clip?: boolean; fresh?: boolean; inputFile?: string } = {},
-  ): Promise<Session> {
+  private async createSession(item: QueueItem, seekSec: number, opts: { forceRefresh?: boolean; clip?: boolean; fresh?: boolean } = {}): Promise<Session> {
     const stream = await prepareItem(item, { forceRefresh: opts.forceRefresh });
     let skips: SkipPlan | undefined;
     const vid = videoIdFrom(item.pageUrl);
@@ -762,47 +577,16 @@ export class GuildPlayer {
       // Intro parlée du clip : on démarre directement après (seulement en début de morceau).
       if (opts.fresh && seekSec < skips.startAt) seekSec = skips.startAt;
     }
-    // Mode Edit : intro trop longue sautée, outro trop longue coupée (morceaux analysés).
-    let editEnd: number | undefined;
-    const an = !opts.clip && item.pageUrl && store.guildSettings(this.guildId).edit ? getAnalysis(item.pageUrl) : undefined;
-    if (an) {
-      if (opts.fresh && an.introEnd && seekSec < an.introEnd) seekSec = an.introEnd;
-      editEnd = an.outroStart;
-    }
-    // Karaoké sans la voix : instrumental complet s'il est prêt, sinon on le prépare pour la suite.
-    let inputFile = opts.inputFile;
-    let instrumental = false;
-    if (!inputFile && !opts.clip && this.settings.karaoke && item.pageUrl && stemsEnabled() && store.guildSettings(this.guildId).karaokeNoVocals) {
-      const st = cachedStems(item.pageUrl, 0, 0);
-      if (st) {
-        inputFile = st.noVocals;
-        instrumental = true;
-      } else void this.prepareInstrumental(item, stream);
-    }
     const decision = decide({
-      // Un fichier imposé (stems FLAC) est toujours encodé une fois.
-      acodec: inputFile ? 'flac' : stream.acodec,
+      acodec: stream.acodec,
       volume: this.settings.volume,
       qualityMode: this.settings.mode,
       loudness: cache.getLoudness(item.pageUrl!),
       targetLufs: config.audio.targetLufs,
     });
     const bitrateKbps = pickBitrateKbps({ guildKbps: this.settings.bitrateKbps, channelBitrate: this.voice?.bitrate });
-    const handle = createPlayable({ stream, seekSec: opts.inputFile ? 0 : seekSec, decision, bitrateKbps, pageUrl: item.pageUrl, inputFile }, item);
-    return { item, handle, decision, bitrateKbps, startOffsetSec: seekSec, retried: false, clip: opts.clip, skips, skipped: new Set(), editEnd, instrumental };
-  }
-
-  /** Sépare tout le morceau en arrière-plan, puis bascule sur l'instrumental s'il joue toujours. */
-  private async prepareInstrumental(item: QueueItem, stream: Awaited<ReturnType<typeof prepareItem>>): Promise<void> {
-    const file = await ensureCached(item.pageUrl!, stream);
-    if (!file) return;
-    if (this.current?.item === item) this.note('🎤 Préparation de l’instrumental (environ 1 min)…');
-    const st = await separate(item.pageUrl!, file, 0, 0);
-    const s = this.current;
-    if (st && s?.item === item && !s.instrumental && this.settings.karaoke) {
-      this.note('🎤 Karaoké sans la voix');
-      await this.restartAt(this.elapsedSec());
-    }
+    const handle = createPlayable({ stream, seekSec, decision, bitrateKbps, pageUrl: item.pageUrl }, item);
+    return { item, handle, decision, bitrateKbps, startOffsetSec: seekSec, retried: false, clip: opts.clip, skips, skipped: new Set() };
   }
 
   /** Relance le morceau courant à une position (seek, volume, qualité). */
@@ -816,7 +600,6 @@ export class GuildPlayer {
     }
     next.accent = s.accent;
     next.skipped = s.skipped;
-    next.rewindVotes = s.rewindVotes;
     this.current = next;
     // play() remplace la ressource sans passer par Idle : pas d'avance dans la file.
     this.player.play(next.handle.resource);
@@ -954,7 +737,6 @@ export class GuildPlayer {
 
     if (!failed && !s.back) {
       this.recordCurrent(s);
-      this.closeBattlePick(s.item, this.history.at(-1), Date.now() - played * 1000);
       if (this.settings.loop === 'track' && !s.stopped) {
         this.queue.unshift(s.item);
       } else {
@@ -1007,22 +789,14 @@ export class GuildPlayer {
     return new Set([...this.history, ...this.queue, ...(this.current ? [this.current.item] : [])].map((it) => store.trackKey(it)));
   }
 
-  /** Contexte de score : ce que le serveur a aimé, ce qui a bien suivi le morceau courant, tempo et tonalité. */
-  private scoreContext(cands: Array<Candidate & { pageUrl?: string }>): ScoreContext {
+  /** Contexte de score : ce que le serveur a aimé, ce qui a bien suivi le morceau courant. */
+  private scoreContext(cands: Candidate[]): ScoreContext {
     const last = this.current?.item ?? this.history.at(-1);
-    const urls = new Map(cands.map((c) => [c.key, c.pageUrl]));
-    const ref = last?.pageUrl ? getAnalysis(last.pageUrl) : undefined;
-    const other = (k: string) => {
-      const u = urls.get(k);
-      return u ? getAnalysis(u) : undefined;
-    };
     return {
       tracks: store.trackTallies(this.guildId, cands.map((c) => c.key)),
       artists: store.artistTallies(this.guildId, cands.flatMap((c) => (c.artist ? [c.artist] : []))),
       followed: last ? store.followers(this.guildId, store.trackKey(last)) : new Map(),
       recent: this.recentKeys(),
-      tempoGap: ref ? (k) => { const a = other(k); return a ? tempoGap(ref.bpm, a.bpm) : undefined; } : undefined,
-      keyMatch: ref?.key ? (k) => { const a = other(k); return a?.key ? keyCompatibility(ref.key!, a.key) : undefined; } : undefined,
     };
   }
 
@@ -1034,53 +808,106 @@ export class GuildPlayer {
   private async roomPick(): Promise<QueueItem | undefined> {
     const members = this.activeListeners();
     const names = new Map(this.listeners().map((m) => [m.id, m.displayName]));
+    const present = new Set(names.keys());
     const recent = this.recentKeys();
+    this.welcome = this.welcome.filter((w) => present.has(w.id) && w.picks < 3);
 
-    // Accueil : un favori du dernier arrivant encore présent.
-    while (this.welcome.length) {
-      const uid = this.welcome.shift()!;
-      if (!names.has(uid)) continue;
-      const mine = store.favoritesOf([uid]).filter((f) => !recent.has(store.trackKey(f.track)));
-      const f = mine[Math.floor(Math.random() * mine.length)];
-      if (f) {
-        return { id: randomUUID(), requestedBy: `📻 Radio du salon · 👋 bienvenue ${names.get(uid)}`, meta: { ...f.track.meta }, pageUrl: f.track.pageUrl, spotify: f.track.spotify };
-      }
-    }
+    // Morceau de référence et son voisinage (style) selon YouTube Music.
+    const ref = this.current?.item ?? this.history.at(-1);
+    const refId = videoIdFrom(ref?.pageUrl);
+    const related = refId ? await this.relatedOf(refId) : [];
+    const hood = neighborhood(ref?.meta.artist, related);
 
-    const favs = store.favoritesOf(members.map((m) => m.id));
-    if (!favs.length) return undefined;
-    const byKey = new Map<string, { track: cache.SavedTrack; fans: string[] }>();
+    // Favoris des personnes qui écoutent vraiment (et des nouveaux venus, même casque coupé).
+    const favs = store.favoritesOf([...new Set([...members.map((m) => m.id), ...this.welcome.map((w) => w.id)])]);
+    const byKey = new Map<string, { track: cache.SavedTrack; owners: string[] }>();
     for (const f of favs) {
       const k = store.trackKey(f.track);
-      const e = byKey.get(k) ?? { track: f.track, fans: [] };
-      e.fans.push(f.userId);
+      const e = byKey.get(k) ?? { track: f.track, owners: [] };
+      e.owners.push(f.userId);
       byKey.set(k, e);
     }
-    const cands = [...byKey.entries()].map(([key, v]) => ({ key, artist: v.track.meta.artist, fans: v.fans.length, pageUrl: v.track.pageUrl, entry: v }));
-    const chosen = pickCandidate(cands, this.scoreContext(cands))?.candidate.entry;
-    if (!chosen) return undefined;
-    const fans = chosen.fans.map((id) => names.get(id) ?? '?').join(', ');
+    const favCands = [...byKey.entries()].map(([key, v]) => ({
+      key,
+      artist: v.track.meta.artist,
+      pageUrl: v.track.pageUrl,
+      owners: v.owners,
+      fans: v.owners.length,
+      sim: similarity({ videoId: videoIdFrom(v.track.pageUrl), artist: v.track.meta.artist }, hood),
+      fav: v.track as cache.SavedTrack | undefined,
+      rel: undefined as (typeof related)[number] | undefined,
+    }));
+    // Morceaux proches du courant (YouTube Music) : le pont quand aucun favori ne va avec.
+    const relCands = related
+      .filter((r) => !recent.has(musicUrl(r.videoId)) && !byKey.has(musicUrl(r.videoId)))
+      .map((r) => ({
+        key: musicUrl(r.videoId),
+        artist: r.artists[0],
+        pageUrl: musicUrl(r.videoId),
+        owners: [] as string[],
+        fans: 0,
+        sim: similarity({ videoId: r.videoId, artist: r.artists.join(', ') }, hood),
+        fav: undefined as cache.SavedTrack | undefined,
+        rel: r as (typeof related)[number] | undefined,
+      }));
+    const all = [...favCands, ...relCands].filter((c) => !recent.has(c.key));
+    if (!all.length) return undefined;
 
-    if (Math.random() < 1 / 3) {
-      const id = videoIdFrom(chosen.track.pageUrl);
-      if (id) {
-        const pick = await this.bestRelated(id, recent);
-        if (pick) return { ...pick, requestedBy: `📻 Radio du salon · dans l’esprit de « ${chosen.track.meta.title} »` };
-      }
+    // Équité : qui n'a rien entendu de ses favoris depuis 4 morceaux de radio passe un peu devant.
+    const served = new Set(this.radioServed.slice(-4).flat());
+    const room = {
+      artists: new Set(favs.flatMap((f) => artistNames(f.track.meta.artist))),
+      welcome: new Set(this.welcome.map((w) => w.id)),
+      underserved: new Set(members.map((m) => m.id).filter((id) => !served.has(id) && favs.some((f) => f.userId === id))),
+    };
+    for (const c of all) Object.assign(c, { boost: roomBoost(c, room) });
+    const { pool, jump } = closePool(all);
+    const chosen = pickCandidate(pool, this.scoreContext(pool), Math.random, jump ? 0 : 0.15)?.candidate;
+    if (!chosen) return undefined;
+
+    for (const w of this.welcome) w.picks++;
+    this.radioServed.push(chosen.owners);
+    if (this.radioServed.length > 20) this.radioServed.shift();
+    const welcomed = this.welcome.find((w) => chosen.owners.includes(w.id));
+    if (welcomed) this.welcome = this.welcome.filter((w) => w !== welcomed);
+    if (jump) console.log(`[radio ${this.guildId}] rien de proche de « ${ref?.meta.title ?? '?'} » : changement d'ambiance`);
+
+    if (chosen.fav) {
+      const who = welcomed ? `👋 bienvenue ${names.get(welcomed.id)}` : `❤️ ${chosen.owners.map((id) => names.get(id) ?? '?').join(', ')}`;
+      return { id: randomUUID(), requestedBy: `📻 Radio du salon · ${who}`, meta: { ...chosen.fav.meta }, pageUrl: chosen.fav.pageUrl, spotify: chosen.fav.spotify };
     }
+    const r = chosen.rel!;
     return {
       id: randomUUID(),
-      requestedBy: `📻 Radio du salon · ❤️ ${fans}`,
-      meta: { ...chosen.track.meta },
-      pageUrl: chosen.track.pageUrl,
-      spotify: chosen.track.spotify,
+      requestedBy: `📻 Radio du salon · dans la lignée de « ${ref?.meta.title ?? '?'} »`,
+      meta: { title: r.title, artist: r.artists.join(', '), durationSec: r.durationSec },
+      pageUrl: musicUrl(r.videoId),
     };
   }
 
-  /** Parmi les morceaux proches selon YouTube Music, celui que le salon a le plus de chances d'aimer. */
+  /** Liste « à suivre » de YouTube Music, mise en cache (un appel par morceau). */
+  private async relatedOf(videoId: string): Promise<Awaited<ReturnType<typeof related>>> {
+    const hit = this.relatedCache.get(videoId);
+    if (hit) return hit;
+    const list = await related(videoId).catch((e: Error) => {
+      console.warn(`[radio] morceaux proches indisponibles : ${e.message}`);
+      return [];
+    });
+    if (list.length) this.relatedCache.set(videoId, list);
+    if (this.relatedCache.size > 50) this.relatedCache.delete(this.relatedCache.keys().next().value!);
+    return list;
+  }
+
+  /** Parmi les morceaux proches selon YouTube Music, celui que le salon a le plus de chances d'aimer (et qui va avec). */
   private async bestRelated(videoId: string, recent: Set<string>): Promise<QueueItem | undefined> {
-    const rel = (await related(videoId)).filter((r) => !recent.has(musicUrl(r.videoId)));
-    const cands = rel.map((r) => ({ key: musicUrl(r.videoId), pageUrl: musicUrl(r.videoId), artist: r.artists[0], r }));
+    const rel = await this.relatedOf(videoId);
+    const hood = neighborhood(undefined, rel);
+    const cands = rel
+      .filter((r) => !recent.has(musicUrl(r.videoId)))
+      .map((r) => {
+        const sim = similarity({ videoId: r.videoId }, hood);
+        return { key: musicUrl(r.videoId), pageUrl: musicUrl(r.videoId), artist: r.artists[0], r, boost: 0.1 + 0.9 * sim };
+      });
     const pick = pickCandidate(cands, this.scoreContext(cands))?.candidate.r;
     if (!pick) return undefined;
     return { id: randomUUID(), requestedBy: '📻 Radio', meta: { title: pick.title, artist: pick.artists.join(', '), durationSec: pick.durationSec }, pageUrl: musicUrl(pick.videoId) };
@@ -1088,7 +915,8 @@ export class GuildPlayer {
 
   /** Radio YouTube Music à partir du dernier morceau joué (ou d'un classique du serveur). */
   private async similarNext(): Promise<QueueItem | undefined> {
-    const seed = this.history.at(-1) ?? store.guildTracks(this.guildId, 20).sort(() => Math.random() - 0.5)[0];
+    // Le morceau en cours : la radio choisit le suivant pendant qu'il joue.
+    const seed = this.current?.item ?? this.history.at(-1) ?? store.guildTracks(this.guildId, 20).sort(() => Math.random() - 0.5)[0];
     if (!seed) return undefined;
     try {
       let id = videoIdFrom(seed.pageUrl);
@@ -1104,100 +932,10 @@ export class GuildPlayer {
     }
   }
 
-  // ------------------------------------------------------------------ transitions de DJ
-
-  private cancelTransition(): void {
-    if (!this.dj) return;
-    clearTimeout(this.dj.timer);
-    this.dj.ready?.kill();
-    this.dj = undefined;
-  }
-
-  /** À chaque tick : prépare le raccord ~45 s avant la fin, puis programme la bascule au temps près. */
-  private djTick(s: Session, elapsed: number, end: number): void {
-    if (this.dj && this.dj.from !== s) this.cancelTransition();
-    const next = this.queue[0];
-    if (!this.dj) {
-      if (end - elapsed > 45 || !next || this.settings.loop === 'track' || this.game || !store.guildSettings(this.guildId).transitions) return;
-      this.dj = { from: s, item: next };
-      void this.prepareTransition(this.dj, elapsed, end);
-      return;
-    }
-    const dj = this.dj;
-    if (!dj.ready || !dj.plan || dj.timer) return;
-    const wait = dj.plan.cutA - elapsed;
-    if (wait < -0.5) return this.cancelTransition();
-    if (wait <= 1) dj.timer = setTimeout(() => this.spliceNow(dj), Math.max(0, wait * 1000));
-  }
-
-  private async prepareTransition(dj: DjTransition, elapsed: number, end: number): Promise<void> {
-    const a = dj.from.item;
-    const b = dj.item;
-    const fileA = a.pageUrl && a.stream ? cachedFile(a.pageUrl, a.stream.acodec) : undefined;
-    const fileB = b.pageUrl && b.stream ? cachedFile(b.pageUrl, b.stream.acodec) : undefined;
-    const anA = a.pageUrl ? getAnalysis(a.pageUrl) : undefined;
-    const anB = b.pageUrl ? getAnalysis(b.pageUrl) : undefined;
-    if (!fileA || !fileB || !anA || !anB || !b.stream) return;
-    const edit = store.guildSettings(this.guildId).edit;
-    const plan = planTransition({ a: anA, b: anB, aEndSec: end, aNowSec: elapsed, bEntryMin: edit ? anB.introEnd : undefined });
-    if (!plan) return;
-    const decision = decide({
-      acodec: b.stream.acodec,
-      volume: this.settings.volume,
-      qualityMode: this.settings.mode,
-      loudness: cache.getLoudness(b.pageUrl!),
-      targetLufs: config.audio.targetLufs,
-    });
-    const bitrateKbps = pickBitrateKbps({ guildKbps: this.settings.bitrateKbps, channelBitrate: this.voice?.bitrate });
-    try {
-      // Voix de A coupée pendant l'entrée de B, si la séparation est disponible (≈ 10 s de calcul).
-      const stemsA = stemsEnabled() ? await separate(a.pageUrl!, fileA, plan.cutA, plan.lenA + 1) : undefined;
-      if (this.dj !== dj) return;
-      const transition = await renderTransition(plan, fileA, fileB, { gainA: dj.from.decision.gainDb, gainB: decision.gainDb, bitrateKbps, stemsA });
-      if (this.dj !== dj) return;
-      const spliced = createSplicedPlayable({ transition, fileB, resumeSec: plan.resumeB, decision, bitrateKbps }, b);
-      dj.plan = plan;
-      dj.ready = { ...spliced, decision, bitrateKbps };
-    } catch (e) {
-      console.warn(`[dj ${this.guildId}] raccord impossible : ${(e as Error).message}`);
-    }
-  }
-
-  /** Bascule au point de coupe : A (copié) laisse place au raccord puis à B (copié), sans passer par Idle. */
-  private spliceNow(dj: DjTransition): void {
-    const s = this.current;
-    if (this.dj !== dj || s !== dj.from || this.queue[0] !== dj.item || this.paused || !dj.ready || !dj.plan) return this.cancelTransition();
-    this.dj = undefined;
-    const skip = packetsToSkip(this.elapsedSec() - dj.plan.cutA);
-    const handle = dj.ready.start(skip);
-    const next: Session = {
-      item: dj.item,
-      handle,
-      decision: dj.ready.decision,
-      bitrateKbps: dj.ready.bitrateKbps,
-      startOffsetSec: dj.plan.entryB + skip * 0.02,
-      retried: false,
-      skipped: new Set(),
-      transitionUntil: dj.plan.resumeB,
-    };
-    // Même suite qu'une fin de morceau normale (statistiques, historique, boucle de file).
-    s.cut = true;
-    this.recordCurrent(s);
-    this.closeBattlePick(s.item, this.history.at(-1), Date.now() - s.handle.resource.playbackDuration);
-    this.history.push(s.item);
-    if (this.history.length > HISTORY_SIZE) this.history.shift();
-    if (this.settings.loop === 'queue') this.queue.push(s.item);
-    this.queue.shift();
-    this.dropPreloaded();
-    this.play(next);
-    s.handle.kill();
-  }
-
   // ------------------------------------------------------------------ préchargement
 
   private queueChanged(): void {
     if (this.preloaded && this.preloaded.item !== this.queue[0]) this.dropPreloaded();
-    if (this.dj && this.dj.item !== this.queue[0]) this.cancelTransition();
     this.prefetchNext();
     this.refreshPanel();
     this.scheduleSessionSave();
@@ -1215,11 +953,8 @@ export class GuildPlayer {
         // La mesure de loudness passe par le cache : un seul téléchargement sert la mesure et la lecture.
         if (this.settings.mode !== 'pure') await measureLoudness(next.pageUrl, stream);
         else await ensureCached(next.pageUrl, stream);
-        // Filet : fichier en cache mais pas d'analyse (déjà faite ou en cours : rien n'est relancé).
-        const file = cachedFile(next.pageUrl, stream.acodec);
-        if (file && !getAnalysis(next.pageUrl)) startAnalysis(next.pageUrl, file);
       })
-      .catch((e: Error) => console.warn(`[dj] préparation du morceau suivant impossible : ${e.message}`));
+      .catch((e: Error) => console.warn(`[player ${this.guildId}] préparation du morceau suivant impossible : ${e.message}`));
   }
 
   /** Démarre yt-dlp/ffmpeg pour le morceau suivant juste avant la fin : enchaînement sans blanc. */
@@ -1242,9 +977,8 @@ export class GuildPlayer {
     }
   }
 
-  /** Abandonne ce qui était préparé pour le morceau suivant (préchargement, transition de DJ). */
+  /** Abandonne le préchargement du morceau suivant. */
   private dropPreloaded(): void {
-    this.cancelTransition();
     this.preloaded?.handle.kill();
     this.preloaded = undefined;
   }
@@ -1259,14 +993,7 @@ export class GuildPlayer {
     if (!s || s.clip || this.paused) return;
     const elapsed = this.elapsedSec();
     const dur = s.item.meta.durationSec;
-    const end = s.editEnd && s.editEnd < (s.skips?.endAt ?? dur ?? Infinity) ? s.editEnd : (s.skips?.endAt ?? dur);
-
-    if (s.editEnd && elapsed >= s.editEnd && !s.cut && !this.dj?.ready) {
-      s.cut = true;
-      this.note('✂️ Outro raccourcie (mode Edit)');
-      this.player.stop(true);
-      return;
-    }
+    const end = s.skips?.endAt ?? dur;
 
     // SponsorBlock : outro parlée => fin du morceau ; passage au milieu => on saute.
     if (s.skips?.endAt && elapsed >= s.skips.endAt && !s.cut) {
@@ -1285,11 +1012,6 @@ export class GuildPlayer {
     });
 
     if (end && end - elapsed <= PRELOAD_BEFORE_END_SEC) void this.preloadNext();
-    if (end) this.djTick(s, elapsed, end);
-    if (s.transitionUntil && elapsed >= s.transitionUntil) {
-      s.transitionUntil = undefined;
-      this.refreshPanel();
-    }
 
     // Karaoké : on rafraîchit le panneau à chaque changement de ligne.
     if (this.settings.karaoke && this.lyrics?.lines && this.lyrics.itemId === s.item.id) {
