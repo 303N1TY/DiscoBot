@@ -4,6 +4,8 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versions : 
 
 ## [Non publié]
 
+## [1.0.0] - 2026-12-10
+
 ### Ajouté
 - Mode DJ (axe A), activé par l'analyse audio facultative (application : carte « Mode DJ » ; Docker : question de l'installeur
   ou `WITH_ANALYSIS=1` ; code source : `ANALYSIS_PYTHON`) :
@@ -50,6 +52,10 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versions : 
   le seek se fait désormais après `-i`, au paquet près.
 - Écran : sans lecteur actif, le premier état arrivait au bout de 5 s (écran bloqué sur « Connexion… »).
 - Écran : le relais d'images ne suit plus les redirections et refuse les URL avec identifiants.
+- Écran : resté ouvert pendant une mise à jour du bot, il se recharge tout seul (avant : ancien code, nouvelles fonctions absentes).
+- Mode DJ : l'analyse ne plante plus (segfault numba dans l'estimation d'accordage de librosa, désactivée) ; un morceau
+  dont la loudness était déjà connue est bien mis en cache et analysé ; un morceau ajouté pendant l'écoute est analysé
+  à temps pour la transition ; un échec d'analyse est affiché et journalisé au lieu de « analyse en cours… » sans fin.
 
 ## [0.1.0]
 

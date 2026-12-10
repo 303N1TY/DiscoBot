@@ -17,6 +17,12 @@ mais la fermer arrête le bot.
 
 Pour rouvrir l'interface plus tard : relance simplement DiscoBot.
 
+MODE DJ (FACULTATIF)
+--------------------
+Transitions calées sur le temps, radio qui apprend du salon, /soiree, /battle,
+karaoké sans la voix : dans DiscoBot, carte « Mode DJ » > « Activer le mode DJ ».
+Environ 1 Go à télécharger, rangé dans le dossier de données ci-dessous.
+
 METTRE A JOUR
 -------------
 Télécharge la nouvelle version, extrais-la où tu veux et lance-la.
