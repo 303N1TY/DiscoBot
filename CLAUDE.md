@@ -47,7 +47,7 @@ Ne pas lancer `npm start`/`npm run dev` si le conteneur Docker tourne : deux ins
   `ytdlp.ts`, `ytmusic.ts`, `spotify.ts`, `lyrics.ts` (LRCLIB), `sponsorblock.ts`.
 - `player/` — `GuildPlayer.ts` (un lecteur par serveur : file, préchargement, boucle, radio, votes) ;
   `panel.ts` (rendu Components V2 du panneau) ; `actions.ts` (actions partagées panneau / Activity) ; `fair.ts` (file équitable) ;
-  `radioscore.ts` (radio qui apprend, jauge du salon) ; `soiree.ts` (arc d'énergie de `/soiree`).
+  `radioscore.ts` (radio qui apprend, jauge du salon) ; `continuity.ts` (continuité de la radio : style, tempo, énergie) ; `soiree.ts` (arc d'énergie de `/soiree`).
 - `commands/` — commandes slash et gestion des boutons/menus (`interactions.ts`).
 - `cache/` — SQLite via `node:sqlite` (`db.ts` : schéma + cache technique, `store.ts` : favoris, écoutes, sessions, réglages).
 - `activity/` — serveur HTTP/WebSocket de l'écran Activity (`server.ts`) ; `state.ts` produit l'instantané JSON envoyé au front ;

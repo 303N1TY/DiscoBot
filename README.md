@@ -187,8 +187,11 @@ est guidée par l’application : voir [Écran du salon](docs/INSTALLATION.md#é
 - **Salon de requêtes** (`/config salon-requetes`) : tout message posté dans ce salon est ajouté à la file.
   Nécessite d’activer **Message Content Intent** (portail développeur → *Bot*) ; sans lui, le bot démarre quand même, sans cette fonction.
 - **Radio qui apprend** : la radio du salon note chaque candidat d’après les écoutes complètes, les skips et ce qui a
-  bien suivi le morceau en cours, en ne comptant que les personnes casque ouvert. Une personne qui arrive entend vite un
-  de ses favoris ; une jauge d’ambiance s’affiche sur le panneau.
+  bien suivi le morceau en cours, en ne comptant que les personnes casque ouvert. Comme un DJ, elle **reste dans
+  l’ambiance** : le morceau suivant doit aller avec celui qui joue (proche selon YouTube Music, tempo et énergie voisins).
+  Les favoris de chacun passent quand ils s’enchaînent bien, sinon un morceau proche fait le pont ; un changement
+  d’ambiance n’arrive que faute de mieux. Une personne qui arrive entend vite un de ses favoris (parmi ceux qui vont
+  avec la musique en cours) ; une jauge d’ambiance s’affiche sur le panneau.
 - **Permissions conseillées** : *Définir le statut du salon vocal* et *Ajouter des réactions*. Le lien d’invitation les inclut.
 
 ## Mode DJ (facultatif)

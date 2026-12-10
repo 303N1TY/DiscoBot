@@ -31,6 +31,7 @@ import type { QueueItem } from '../types.js';
 import { accentColor } from '../util/color.js';
 import { fmtTime } from '../util/format.js';
 import { fairInsert } from './fair.js';
+import { artistNames, closePool, neighborhood, type Profile, roomBoost, similarity } from './continuity.js';
 import { heatGauge, pickCandidate, roomHeat, type Candidate, type ScoreContext } from './radioscore.js';
 import { ARC_LABEL, planSoiree, type SoireeArc } from './soiree.js';
 import { renderClosedPanel, renderPanel, type DjInfo } from './panel.js';
@@ -125,8 +126,12 @@ export class GuildPlayer {
   readonly queue: QueueItem[] = [];
   /** Morceaux déjà joués, le plus récent à la fin. */
   readonly history: QueueItem[] = [];
-  /** Nouveaux arrivants à accueillir avec un de leurs favoris. */
-  private welcome: string[] = [];
+  /** Nouveaux arrivants à accueillir avec un de leurs favoris (prioritaires sur les 3 prochains choix de la radio). */
+  private welcome: Array<{ id: string; picks: number }> = [];
+  /** Radio du salon : à qui appartenaient les favoris joués (équité entre les goûts). */
+  private radioServed: string[][] = [];
+  /** Listes « à suivre » de YouTube Music déjà demandées (par identifiant vidéo). */
+  private readonly relatedCache = new Map<string, Awaited<ReturnType<typeof related>>>();
   readonly settings: PlayerSettings;
   current?: Session;
   /** Dernière action, affichée en bas du panneau (remplace les messages de confirmation). */
@@ -387,7 +392,7 @@ export class GuildPlayer {
 
   /** Quelqu'un vient d'arriver : la radio du salon lui passera bientôt un de ses favoris. */
   memberJoined(userId: string): void {
-    if (!this.welcome.includes(userId)) this.welcome.push(userId);
+    if (!this.welcome.some((w) => w.id === userId)) this.welcome.push({ id: userId, picks: 0 });
   }
 
   async join(channel: VoiceBasedChannel, text: SendableChannels): Promise<void> {
@@ -1093,53 +1098,114 @@ export class GuildPlayer {
   private async roomPick(): Promise<QueueItem | undefined> {
     const members = this.activeListeners();
     const names = new Map(this.listeners().map((m) => [m.id, m.displayName]));
+    const present = new Set(names.keys());
     const recent = this.recentKeys();
+    this.welcome = this.welcome.filter((w) => present.has(w.id) && w.picks < 3);
 
-    // Accueil : un favori du dernier arrivant encore présent.
-    while (this.welcome.length) {
-      const uid = this.welcome.shift()!;
-      if (!names.has(uid)) continue;
-      const mine = store.favoritesOf([uid]).filter((f) => !recent.has(store.trackKey(f.track)));
-      const f = mine[Math.floor(Math.random() * mine.length)];
-      if (f) {
-        return { id: randomUUID(), requestedBy: `📻 Radio du salon · 👋 bienvenue ${names.get(uid)}`, meta: { ...f.track.meta }, pageUrl: f.track.pageUrl, spotify: f.track.spotify };
-      }
-    }
+    // Morceau de référence et son voisinage (style) selon YouTube Music.
+    const ref = this.current?.item ?? this.history.at(-1);
+    const refId = videoIdFrom(ref?.pageUrl);
+    const related = refId ? await this.relatedOf(refId) : [];
+    const hood = neighborhood(ref?.meta.artist, related);
+    const refProfile = this.profileOf(ref?.pageUrl);
 
-    const favs = store.favoritesOf(members.map((m) => m.id));
-    if (!favs.length) return undefined;
-    const byKey = new Map<string, { track: cache.SavedTrack; fans: string[] }>();
+    // Favoris des personnes qui écoutent vraiment (et des nouveaux venus, même casque coupé).
+    const favs = store.favoritesOf([...new Set([...members.map((m) => m.id), ...this.welcome.map((w) => w.id)])]);
+    const byKey = new Map<string, { track: cache.SavedTrack; owners: string[] }>();
     for (const f of favs) {
       const k = store.trackKey(f.track);
-      const e = byKey.get(k) ?? { track: f.track, fans: [] };
-      e.fans.push(f.userId);
+      const e = byKey.get(k) ?? { track: f.track, owners: [] };
+      e.owners.push(f.userId);
       byKey.set(k, e);
     }
-    const cands = [...byKey.entries()].map(([key, v]) => ({ key, artist: v.track.meta.artist, fans: v.fans.length, pageUrl: v.track.pageUrl, entry: v }));
-    const chosen = pickCandidate(cands, this.scoreContext(cands))?.candidate.entry;
-    if (!chosen) return undefined;
-    const fans = chosen.fans.map((id) => names.get(id) ?? '?').join(', ');
+    const favCands = [...byKey.entries()].map(([key, v]) => ({
+      key,
+      artist: v.track.meta.artist,
+      pageUrl: v.track.pageUrl,
+      owners: v.owners,
+      fans: v.owners.length,
+      sim: similarity({ videoId: videoIdFrom(v.track.pageUrl), artist: v.track.meta.artist, profile: this.profileOf(v.track.pageUrl) }, hood, refProfile),
+      fav: v.track as cache.SavedTrack | undefined,
+      rel: undefined as (typeof related)[number] | undefined,
+    }));
+    // Morceaux proches du courant (YouTube Music) : le pont quand aucun favori ne va avec.
+    const relCands = related
+      .filter((r) => !recent.has(musicUrl(r.videoId)) && !byKey.has(musicUrl(r.videoId)))
+      .map((r) => ({
+        key: musicUrl(r.videoId),
+        artist: r.artists[0],
+        pageUrl: musicUrl(r.videoId),
+        owners: [] as string[],
+        fans: 0,
+        sim: similarity({ videoId: r.videoId, artist: r.artists.join(', '), profile: this.profileOf(musicUrl(r.videoId)) }, hood, refProfile),
+        fav: undefined as cache.SavedTrack | undefined,
+        rel: r as (typeof related)[number] | undefined,
+      }));
+    const all = [...favCands, ...relCands].filter((c) => !recent.has(c.key));
+    if (!all.length) return undefined;
 
-    if (Math.random() < 1 / 3) {
-      const id = videoIdFrom(chosen.track.pageUrl);
-      if (id) {
-        const pick = await this.bestRelated(id, recent);
-        if (pick) return { ...pick, requestedBy: `📻 Radio du salon · dans l’esprit de « ${chosen.track.meta.title} »` };
-      }
+    // Équité : qui n'a rien entendu de ses favoris depuis 4 morceaux de radio passe un peu devant.
+    const served = new Set(this.radioServed.slice(-4).flat());
+    const room = {
+      artists: new Set(favs.flatMap((f) => artistNames(f.track.meta.artist))),
+      welcome: new Set(this.welcome.map((w) => w.id)),
+      underserved: new Set(members.map((m) => m.id).filter((id) => !served.has(id) && favs.some((f) => f.userId === id))),
+    };
+    for (const c of all) Object.assign(c, { boost: roomBoost(c, room) });
+    const { pool, jump } = closePool(all);
+    const chosen = pickCandidate(pool, this.scoreContext(pool), Math.random, jump ? 0 : 0.15)?.candidate;
+    if (!chosen) return undefined;
+
+    for (const w of this.welcome) w.picks++;
+    this.radioServed.push(chosen.owners);
+    if (this.radioServed.length > 20) this.radioServed.shift();
+    const welcomed = this.welcome.find((w) => chosen.owners.includes(w.id));
+    if (welcomed) this.welcome = this.welcome.filter((w) => w !== welcomed);
+    if (jump) console.log(`[radio ${this.guildId}] rien de proche de « ${ref?.meta.title ?? '?'} » : changement d'ambiance`);
+
+    if (chosen.fav) {
+      const who = welcomed ? `👋 bienvenue ${names.get(welcomed.id)}` : `❤️ ${chosen.owners.map((id) => names.get(id) ?? '?').join(', ')}`;
+      return { id: randomUUID(), requestedBy: `📻 Radio du salon · ${who}`, meta: { ...chosen.fav.meta }, pageUrl: chosen.fav.pageUrl, spotify: chosen.fav.spotify };
     }
+    const r = chosen.rel!;
     return {
       id: randomUUID(),
-      requestedBy: `📻 Radio du salon · ❤️ ${fans}`,
-      meta: { ...chosen.track.meta },
-      pageUrl: chosen.track.pageUrl,
-      spotify: chosen.track.spotify,
+      requestedBy: `📻 Radio du salon · dans la lignée de « ${ref?.meta.title ?? '?'} »`,
+      meta: { title: r.title, artist: r.artists.join(', '), durationSec: r.durationSec },
+      pageUrl: musicUrl(r.videoId),
     };
   }
 
-  /** Parmi les morceaux proches selon YouTube Music, celui que le salon a le plus de chances d'aimer. */
+  /** Liste « à suivre » de YouTube Music, mise en cache (un appel par morceau). */
+  private async relatedOf(videoId: string): Promise<Awaited<ReturnType<typeof related>>> {
+    const hit = this.relatedCache.get(videoId);
+    if (hit) return hit;
+    const list = await related(videoId).catch((e: Error) => {
+      console.warn(`[radio] morceaux proches indisponibles : ${e.message}`);
+      return [];
+    });
+    if (list.length) this.relatedCache.set(videoId, list);
+    if (this.relatedCache.size > 50) this.relatedCache.delete(this.relatedCache.keys().next().value!);
+    return list;
+  }
+
+  /** Tempo et énergie d'un morceau déjà analysé. */
+  private profileOf(pageUrl: string | undefined): Profile | undefined {
+    const a = pageUrl ? getAnalysis(pageUrl) : undefined;
+    return a ? { bpm: a.bpm, energy: a.energy } : undefined;
+  }
+
+  /** Parmi les morceaux proches selon YouTube Music, celui que le salon a le plus de chances d'aimer (et qui va avec). */
   private async bestRelated(videoId: string, recent: Set<string>): Promise<QueueItem | undefined> {
-    const rel = (await related(videoId)).filter((r) => !recent.has(musicUrl(r.videoId)));
-    const cands = rel.map((r) => ({ key: musicUrl(r.videoId), pageUrl: musicUrl(r.videoId), artist: r.artists[0], r }));
+    const rel = await this.relatedOf(videoId);
+    const hood = neighborhood(undefined, rel);
+    const refProfile = this.profileOf(musicUrl(videoId)) ?? this.profileOf(this.current?.item.pageUrl);
+    const cands = rel
+      .filter((r) => !recent.has(musicUrl(r.videoId)))
+      .map((r) => {
+        const sim = similarity({ videoId: r.videoId, profile: this.profileOf(musicUrl(r.videoId)) }, hood, refProfile);
+        return { key: musicUrl(r.videoId), pageUrl: musicUrl(r.videoId), artist: r.artists[0], r, boost: 0.1 + 0.9 * sim };
+      });
     const pick = pickCandidate(cands, this.scoreContext(cands))?.candidate.r;
     if (!pick) return undefined;
     return { id: randomUUID(), requestedBy: '📻 Radio', meta: { title: pick.title, artist: pick.artists.join(', '), durationSec: pick.durationSec }, pageUrl: musicUrl(pick.videoId) };
@@ -1147,7 +1213,8 @@ export class GuildPlayer {
 
   /** Radio YouTube Music à partir du dernier morceau joué (ou d'un classique du serveur). */
   private async similarNext(): Promise<QueueItem | undefined> {
-    const seed = this.history.at(-1) ?? store.guildTracks(this.guildId, 20).sort(() => Math.random() - 0.5)[0];
+    // Le morceau en cours : la radio choisit le suivant pendant qu'il joue.
+    const seed = this.current?.item ?? this.history.at(-1) ?? store.guildTracks(this.guildId, 20).sort(() => Math.random() - 0.5)[0];
     if (!seed) return undefined;
     try {
       let id = videoIdFrom(seed.pageUrl);

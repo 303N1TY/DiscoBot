@@ -28,6 +28,8 @@ export interface Candidate {
   artist?: string;
   /** Favori d'une ou plusieurs personnes qui écoutent vraiment. */
   fans?: number;
+  /** Multiplicateur externe (continuité avec le morceau courant, voir `continuity.ts`). */
+  boost?: number;
 }
 
 export interface ScoreContext {
@@ -58,7 +60,7 @@ export function scoreCandidate(c: Candidate, ctx: ScoreContext): number {
   const km = ctx.keyMatch?.(c.key);
   if (km !== undefined) s *= 1 + km * 0.1;
   if (ctx.recent.has(c.key)) s *= 0.1;
-  return s;
+  return s * (c.boost ?? 1);
 }
 
 /**
