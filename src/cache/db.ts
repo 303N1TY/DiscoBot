@@ -81,6 +81,23 @@ function open(): DatabaseSync {
       wins      INTEGER NOT NULL,
       PRIMARY KEY (guild_id, user_id)
     );
+    CREATE TABLE IF NOT EXISTS reactions (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      guild_id   TEXT NOT NULL,
+      track_key  TEXT NOT NULL,
+      user_id    TEXT NOT NULL,
+      user_name  TEXT NOT NULL,
+      emoji      TEXT NOT NULL,
+      at_sec     REAL NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS reactions_track ON reactions (guild_id, track_key);
+    CREATE TABLE IF NOT EXISTS waveforms (
+      page_url   TEXT PRIMARY KEY,
+      rate       INTEGER NOT NULL,
+      data       BLOB NOT NULL,
+      created_at INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS sponsor_segments (
       video_id   TEXT PRIMARY KEY,
       data       TEXT NOT NULL,

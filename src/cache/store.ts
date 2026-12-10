@@ -106,6 +106,24 @@ export function knownBefore(guildId: string, before: number): Set<string> {
   return new Set(rows.map((r) => r.track_key));
 }
 
+/** Artistes demandés par chaque personne sur ce serveur (écoutes d'au moins 30 s). */
+export function artistCounts(guildId: string, userIds: string[]): Map<string, Map<string, number>> {
+  const out = new Map<string, Map<string, number>>();
+  if (!userIds.length) return out;
+  const rows = open()
+    .prepare(
+      `SELECT user_id, artist, COUNT(*) AS n FROM plays WHERE guild_id = ? AND artist IS NOT NULL AND listened_sec >= 30
+       AND user_id IN (${userIds.map(() => '?').join(',')}) GROUP BY user_id, lower(artist)`,
+    )
+    .all(guildId, ...userIds) as Array<{ user_id: string; artist: string; n: number }>;
+  for (const r of rows) {
+    const m = out.get(r.user_id) ?? new Map<string, number>();
+    m.set(r.artist, (m.get(r.artist) ?? 0) + r.n);
+    out.set(r.user_id, m);
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- favoris
 
 /** Ajoute ou retire un favori. Renvoie true si le morceau est désormais en favori. */
@@ -253,4 +271,43 @@ export function getSegments(videoId: string, maxAgeMs: number): Segment[] | unde
 
 export function putSegments(videoId: string, segments: Segment[]): void {
   open().prepare('INSERT OR REPLACE INTO sponsor_segments (video_id, data, created_at) VALUES (?, ?, ?)').run(videoId, JSON.stringify(segments), Date.now());
+}
+
+// ---------------------------------------------------------------- réactions horodatées (écran)
+
+export interface Reaction {
+  userId: string;
+  userName: string;
+  emoji: string;
+  atSec: number;
+  createdAt: number;
+}
+
+export function addReaction(guildId: string, key: string, r: Omit<Reaction, 'createdAt'>): Reaction {
+  const createdAt = Date.now();
+  open()
+    .prepare('INSERT INTO reactions (guild_id, track_key, user_id, user_name, emoji, at_sec, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(guildId, key, r.userId, r.userName, r.emoji, r.atSec, createdAt);
+  return { ...r, createdAt };
+}
+
+/** Réactions déjà laissées sur un morceau dans ce serveur (les plus récentes, dans l'ordre du morceau). */
+export function reactionsFor(guildId: string, key: string, limit = 300): Reaction[] {
+  const rows = open()
+    .prepare('SELECT user_id, user_name, emoji, at_sec, created_at FROM reactions WHERE guild_id = ? AND track_key = ? ORDER BY created_at DESC LIMIT ?')
+    .all(guildId, key, limit) as Array<{ user_id: string; user_name: string; emoji: string; at_sec: number; created_at: number }>;
+  return rows
+    .map((r) => ({ userId: r.user_id, userName: r.user_name, emoji: r.emoji, atSec: r.at_sec, createdAt: r.created_at }))
+    .sort((a, b) => a.atSec - b.atSec);
+}
+
+// ---------------------------------------------------------------- forme d'onde (visualiseur de l'écran)
+
+export function getWaveform(pageUrl: string): { rate: number; data: Uint8Array } | undefined {
+  const row = open().prepare('SELECT rate, data FROM waveforms WHERE page_url = ?').get(pageUrl) as { rate: number; data: Uint8Array } | undefined;
+  return row ? { rate: row.rate, data: new Uint8Array(row.data) } : undefined;
+}
+
+export function putWaveform(pageUrl: string, rate: number, data: Uint8Array): void {
+  open().prepare('INSERT OR REPLACE INTO waveforms (page_url, rate, data, created_at) VALUES (?, ?, ?, ?)').run(pageUrl, rate, data, Date.now());
 }
