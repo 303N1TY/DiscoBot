@@ -121,6 +121,52 @@ Le salon vocal affiche le morceau en cours dans son statut, et le bot l’affich
 - **Permission conseillée** : *Définir le statut du salon vocal* (sinon le statut n’est simplement pas affiché)
   et *Ajouter des réactions* (salon de requêtes). Le lien d’invitation affiché au démarrage les inclut.
 
+## Écran du salon (Activity Discord, optionnel)
+
+Un bouton **🖥️ Ouvrir l’écran** sous le panneau lance une Activity : une page web dans Discord
+(desktop, web, mobile). L’audio ne change pas : il passe toujours par la connexion vocale du bot
+(bit-perfect intact). Seules les personnes présentes dans le salon vocal du bot peuvent piloter.
+
+- **Lecteur** : pochette, forme d’onde cliquable pour le seek, contrôles, radio, file équitable, karaoké.
+- **Réactions horodatées** : 🔥 😍 😂 🤯 💃 👏 au bon moment du morceau. Elles s’affichent en direct
+  chez tout le salon, laissent un repère sur la forme d’onde et sont rejouées aux écoutes suivantes
+  (« 🔥 Léa · il y a 3 j »).
+- **Paroles** plein écran synchronisées (LRCLIB) ; clic sur une ligne = aller à ce moment.
+- **Visu** : couronne de barres autour de la pochette, pilotée par l’énergie du morceau
+  (forme d’onde calculée une fois par le bot puis mise en cache).
+- **Salon** : la soirée (morceaux, minutes, qui a demandé quoi), les artistes de chacun et les
+  affinités entre les personnes présentes.
+- **File** en glisser-déposer et recherche instantanée (YouTube Music) avec « ajouter » / « jouer ensuite ».
+- **Blind test** : l’écran bascule tout seul sur la partie. Compte à rebours, buzzer sur les 4 propositions
+  (touches 1-4) ou **saisie libre** : taper le titre sans afficher les propositions rapporte **+300 pts**
+  (fautes de frappe, accents et « (Remastered) » tolérés). Révélation avec pochette, classement, podium.
+  Les boutons Discord restent utilisables en parallèle.
+
+Le serveur de l’écran tourne dans le process du bot (port `ACTIVITY_PORT`, 8787 par défaut). Discord doit
+pouvoir le joindre en HTTPS : on l’expose **gratuitement, sans domaine**, avec Tailscale Funnel.
+
+1. **Portail Discord** (https://discord.com/developers/applications → ton app) :
+   - *OAuth2* : copier le **Client Secret** dans `.env` (`DISCORD_CLIENT_SECRET`) et ajouter une
+     redirection quelconque (ex. `https://127.0.0.1`), exigée par le portail.
+   - *Activities → Settings* : activer les Activities (cocher iOS/Android au besoin).
+   - *Activities → URL Mappings* : préfixe `/` → `discobot.<ton-tailnet>.ts.net` (sans `https://`).
+2. **Tailscale** (compte perso gratuit) : dans la console, activer *HTTPS Certificates* et autoriser
+   *Funnel* (le bouton dans *Access controls* ajoute l’attribut `funnel`). Créer une *auth key*
+   (Settings → Keys) et la mettre dans `.env` (`TS_AUTHKEY`).
+3. **Lancer** : `npm run up:activity` (bot + conteneur Tailscale qui publie `https://discobot.<tailnet>.ts.net`).
+   Vérifier : `https://discobot.<tailnet>.ts.net/healthz` doit répondre `{"ok":true}`.
+
+Sans Docker : `npm run activity:install && npm run activity:build`, `npm start`, puis `tailscale funnel 8787`
+sur le PC (l’URL est alors `https://<nom-du-pc>.<tailnet>.ts.net`, à reporter dans l’URL Mapping).
+Dépannage sans compte : `cloudflared tunnel --url http://localhost:8787` marche aussi, mais l’URL
+`trycloudflare.com` change à chaque lancement (il faut alors mettre à jour l’URL Mapping).
+
+**Développer l’interface** : `npm run activity:dev` puis ouvrir `http://localhost:5173/?mock` (faux lecteur local,
+`&tab=queue|lyrics|visual|room` pour ouvrir un onglet, `?mock=bt|reveal|end` pour le blind test). Sans `?mock`, la page attend d’être ouverte dans Discord.
+
+Tant que l’app n’est pas vérifiée par Discord, l’Activity est réservée aux petits serveurs (ou aux testeurs
+déclarés dans le portail) : largement suffisant pour un serveur d’amis.
+
 ## Outils
 
 - `npm run check` — vérification complète : types, lint (Biome) et tests. Rejouée par la CI GitHub à chaque push.

@@ -18,6 +18,7 @@ exécuté directement par `tsx` (pas d'étape de build pour le bot). Code, comme
 | `npm run typecheck` | `tsc --noEmit` (strict, `noUncheckedIndexedAccess`) |
 | `npm run lint` / `lint:fix` | Biome (lint seulement, le formateur est désactivé) |
 | `npm run dev` | bot en mode watch (nécessite `.env`) |
+| `npm run activity:build` | front de l'Activity (Vite + Preact, dossier `activity/`) |
 
 Ne pas lancer `npm start`/`npm run dev` si le conteneur Docker tourne : deux instances avec le même token répondent en double.
 
@@ -32,17 +33,21 @@ Ne pas lancer `npm start`/`npm run dev` si le conteneur Docker tourne : deux ins
 
 - `index.ts` — démarrage du client Discord, enregistrement des commandes, routage des interactions.
 - `config.ts` — lecture et validation de `.env` (lu **à l'import** : dans les tests, `vi.stubEnv` + `vi.resetModules`).
-- `audio/` — `pipeline.ts` décide *copy* (Opus natif) vs *encode* et construit les arguments ffmpeg ; `loudness.ts` (EBU R128) ; `stream.ts`.
+- `audio/` — `pipeline.ts` décide *copy* (Opus natif) vs *encode* et construit les arguments ffmpeg ; `loudness.ts` (EBU R128) ; `stream.ts` ;
+  `waveform.ts` (forme d'onde pour l'écran, passe séparée qui ne touche pas au son joué).
 - `sources/` — `resolve.ts` transforme une requête en éléments de file ; `matcher.ts` score Spotify → YouTube/SoundCloud ;
   `ytdlp.ts`, `ytmusic.ts`, `spotify.ts`, `lyrics.ts` (LRCLIB), `sponsorblock.ts`.
 - `player/` — `GuildPlayer.ts` (un lecteur par serveur : file, préchargement, boucle, radio, votes) ;
-  `panel.ts` (rendu Components V2 du panneau) ; `fair.ts` (file équitable).
+  `panel.ts` (rendu Components V2 du panneau) ; `actions.ts` (actions partagées panneau / Activity) ; `fair.ts` (file équitable).
 - `commands/` — commandes slash et gestion des boutons/menus (`interactions.ts`).
 - `cache/` — SQLite via `node:sqlite` (`db.ts` : schéma + cache technique, `store.ts` : favoris, écoutes, sessions, réglages).
-- `game/blindtest.ts`, `stats/recap.ts`, `util/`.
+- `activity/` — serveur HTTP/WebSocket de l'écran Activity (`server.ts`) ; `state.ts` produit l'instantané JSON envoyé au front ;
+  `http.ts` regroupe les règles HTTP pures (préfixe `/.proxy`, domaines d'images relayés, chemins statiques).
+- `game/blindtest.ts` (boutons Discord **et** écran passent par `submit()` ; `view()` donne l'état vu par une personne),
+  `stats/recap.ts` (bilan hebdo), `stats/room.ts` (profil du salon), `util/`.
 
 Hors `src/` : `scripts/` (déploiement des commandes, smoke test vocal, diagnostic), `tools/bench.ts` (mesures audio),
-`test/`.
+`activity/` (front Vite + Preact, projet npm séparé ; `?mock` pour le développer sans Discord), `test/`, `tailscale/` (exposition HTTPS de l'Activity).
 
 ## Conventions
 
