@@ -114,5 +114,5 @@ for (const [name, file] of Object.entries(files)) {
 
 report.push('', `Spectrogrammes : ${out}\\*.png`);
 const reportFile = join(out, 'rapport.md');
-writeFileSync(reportFile, report.join('\n') + '\n');
+writeFileSync(reportFile, `${report.join('\n')}\n`);
 console.log(report.join('\n'));

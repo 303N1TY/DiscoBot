@@ -1,0 +1,69 @@
+# CLAUDE.md
+
+Guide pour les agents (Claude Code) qui travaillent sur ce dépôt. Le README décrit le produit ; ce fichier décrit **comment travailler dans le code**.
+
+## Projet
+
+DiscoBot : bot musical Discord (YouTube, SoundCloud, Spotify) centré sur la **qualité audio**
+(Opus transmis bit à bit quand c'est possible, sinon un seul encodage). TypeScript ESM, Node ≥ 22.12,
+exécuté directement par `tsx` (pas d'étape de build pour le bot). Code, commentaires, messages et docs **en français**.
+
+## Commandes
+
+| | |
+|---|---|
+| `npm run check` | typecheck + lint + tests : **à lancer avant de rendre la main** |
+| `npm test` / `npm run test:watch` | tests unitaires (Vitest) |
+| `npm run test:coverage` | couverture (rapport HTML dans `coverage/`) |
+| `npm run typecheck` | `tsc --noEmit` (strict, `noUncheckedIndexedAccess`) |
+| `npm run lint` / `lint:fix` | Biome (lint seulement, le formateur est désactivé) |
+| `npm run dev` | bot en mode watch (nécessite `.env`) |
+
+Ne pas lancer `npm start`/`npm run dev` si le conteneur Docker tourne : deux instances avec le même token répondent en double.
+
+## Git
+
+- **Aucune mention de Claude ou d'Anthropic dans l'historique** : pas de ligne `Co-Authored-By: Claude …`,
+  pas de « Generated with Claude Code » dans les commits, pull requests, tags ou notes de version.
+  L'auteur des commits est toujours le propriétaire du dépôt.
+- Messages au format Conventional Commits, en français (voir `CONTRIBUTING.md`).
+
+## Architecture (`src/`)
+
+- `index.ts` — démarrage du client Discord, enregistrement des commandes, routage des interactions.
+- `config.ts` — lecture et validation de `.env` (lu **à l'import** : dans les tests, `vi.stubEnv` + `vi.resetModules`).
+- `audio/` — `pipeline.ts` décide *copy* (Opus natif) vs *encode* et construit les arguments ffmpeg ; `loudness.ts` (EBU R128) ; `stream.ts`.
+- `sources/` — `resolve.ts` transforme une requête en éléments de file ; `matcher.ts` score Spotify → YouTube/SoundCloud ;
+  `ytdlp.ts`, `ytmusic.ts`, `spotify.ts`, `lyrics.ts` (LRCLIB), `sponsorblock.ts`.
+- `player/` — `GuildPlayer.ts` (un lecteur par serveur : file, préchargement, boucle, radio, votes) ;
+  `panel.ts` (rendu Components V2 du panneau) ; `fair.ts` (file équitable).
+- `commands/` — commandes slash et gestion des boutons/menus (`interactions.ts`).
+- `cache/` — SQLite via `node:sqlite` (`db.ts` : schéma + cache technique, `store.ts` : favoris, écoutes, sessions, réglages).
+- `game/blindtest.ts`, `stats/recap.ts`, `util/`.
+
+Hors `src/` : `scripts/` (déploiement des commandes, smoke test vocal, diagnostic), `tools/bench.ts` (mesures audio),
+`test/`.
+
+## Conventions
+
+- Imports relatifs **avec l'extension `.js`** (résolution NodeNext), même vers des fichiers `.ts`.
+- Garder la logique testable dans des **fonctions pures** exportées (ex. `decide`, `buildFfmpegArgs`, `scoreCandidate`, `fairInsert`) ;
+  les effets (Discord, ffmpeg, yt-dlp, réseau) restent en bordure.
+- Préférer `undefined` à `null`, `!` seulement quand l'invariant est évident (`noUncheckedIndexedAccess`).
+- Style existant : 2 espaces, guillemets simples, lignes jusqu'à ~160 colonnes, commentaires JSDoc courts en français.
+- Ne jamais committer `.env`, les cookies (`*.cookies.txt`), `data/` ni `bench-out/`.
+
+## Tests
+
+- Fichiers dans `test/*.test.ts`, noms de `describe`/`it` en français.
+- Tout changement de logique pure (pipeline audio, matcher, parsing, file, scoring) s'accompagne d'un test.
+- Pas d'appel réseau ni de binaire externe (ffmpeg, yt-dlp) dans les tests unitaires : tester les fonctions qui préparent
+  les arguments ou parsent les sorties. Les tests manuels de bout en bout passent par `npm run smoke` et `npm run match`.
+- La persistance se teste sur une vraie base SQLite dans un dossier temporaire (voir `test/store.test.ts`).
+
+## Pièges
+
+- Le moindre ré-encodage casse le *bit-perfect* : un changement dans `audio/pipeline.ts` doit garder la décision `copy`
+  quand la source est Opus et qu'aucun gain/volume n'est requis (couvert par `test/pipeline.test.ts`).
+- YouTube impose ~6 s entre extraction et téléchargement : ne pas « optimiser » le préchargement sans le mesurer.
+- Le chiffrement DAVE est géré par `@discordjs/voice` + `@snazzah/davey` (natif) : ne pas changer ces versions à la légère.

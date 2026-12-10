@@ -123,9 +123,15 @@ Le salon vocal affiche le morceau en cours dans son statut, et le bot l’affich
 
 ## Outils
 
-- `npm test` — tests unitaires (décision de la chaîne audio, arguments ffmpeg, score de correspondance, parsing).
+- `npm run check` — vérification complète : types, lint (Biome) et tests. Rejouée par la CI GitHub à chaque push.
+- `npm test` — tests unitaires (décision de la chaîne audio, arguments ffmpeg, score de correspondance, parsing,
+  persistance SQLite, configuration). `npm run test:coverage` pour la couverture.
 - `npm run bench -- <lien> [kbps]` — compare notre sortie à une chaîne classique, spectrogrammes dans `bench-out/`.
 - `npm run match -- <lien spotify> [n]` — affiche l'association Spotify → source et son score.
+
+## Contribuer
+
+Voir [CONTRIBUTING.md](CONTRIBUTING.md) et [CHANGELOG.md](CHANGELOG.md).
 
 ## Limites connues
 
