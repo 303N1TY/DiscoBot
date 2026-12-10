@@ -427,7 +427,7 @@ class Conn {
 
   private async search(q: unknown): Promise<unknown[]> {
     if (typeof q !== 'string' || q.trim().length < 2 || q.length > 200) return [];
-    const results = await Promise.race([searchSongs(q.trim(), 8).catch(() => []), new Promise<[]>((r) => setTimeout(() => r([]), 4000))]);
+    const results = await Promise.race([searchSongs(q.trim(), 25).catch(() => []), new Promise<[]>((r) => setTimeout(() => r([]), 4000))]);
     return results.map((s) => ({
       url: musicUrl(s.videoId),
       title: s.title,

@@ -601,6 +601,10 @@ p {
   left: 0;
   right: 0;
   z-index: 5;
+  /* Liste longue : on défile dans la boîte plutôt que de déborder de l'écran. */
+  max-height: min(60vh, 440px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .results li,
 .queue li {
