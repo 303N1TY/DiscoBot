@@ -30,7 +30,6 @@ jobs:
 
   activity:
     name: Activity (build)
-    if: hashFiles('activity/package.json') != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
