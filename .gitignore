@@ -9,3 +9,4 @@ cookies*.txt
 # Fragments temporaires de yt-dlp
 --Frag*
 *.part
+coverage/

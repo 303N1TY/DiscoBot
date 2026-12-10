@@ -135,7 +135,7 @@ export function scoreCandidate(target: MatchTarget, c: Candidate): Scored {
   // Titres YouTube/SoundCloud du type « Artiste - Titre » : on retire l'artiste du titre.
   let candTitleNoArtist = candTitle;
   for (const a of targetArtists) {
-    if (a && candTitleNoArtist.startsWith(a + ' ')) candTitleNoArtist = candTitleNoArtist.slice(a.length).trim();
+    if (a && candTitleNoArtist.startsWith(`${a} `)) candTitleNoArtist = candTitleNoArtist.slice(a.length).trim();
   }
   const titleSim = Math.max(similarity(targetTitle, candTitle), similarity(targetTitle, candTitleNoArtist));
   score += titleSim * 40;
