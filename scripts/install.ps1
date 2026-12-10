@@ -31,6 +31,15 @@ function Get-EnvValue($name) {
   if (-not $line) { return '' }
   return ($line -replace "^\s*$name\s*=", '').Trim().Trim("'", '"')
 }
+function Set-EnvValue($name, $value) {
+  $lines = if (Test-Path .env) { @(Get-Content .env -Encoding UTF8) } else { @() }
+  if ($lines | Where-Object { $_ -match "^\s*$name\s*=" }) {
+    $lines = $lines | ForEach-Object { if ($_ -match "^\s*$name\s*=") { "$name=$value" } else { $_ } }
+  } else {
+    $lines += "$name=$value"
+  }
+  [IO.File]::WriteAllText((Join-Path (Get-Location) '.env'), (($lines -join "`n") + "`n"), (New-Object Text.UTF8Encoding $false))
+}
 
 Write-Host ''
 Write-Host '  DiscoBot - installation' -ForegroundColor Magenta
@@ -78,6 +87,11 @@ Write-Ok 'Docker est prêt.'
 
 # --- 2. Image ------------------------------------------------------------------------------------
 Write-Title '2/4 Préparation du bot (5 à 10 minutes la première fois)'
+if (-not (Get-EnvValue 'WITH_ANALYSIS')) {
+  Write-Info 'Mode DJ : transitions calées sur le temps, radio qui apprend, /soiree, /battle, karaoké sans la voix.'
+  Write-Info 'Il ajoute environ 2 Go et 5 minutes à la préparation. Sans lui, le bot marche normalement.'
+  Set-EnvValue 'WITH_ANALYSIS' $(if (Confirm-Choice 'Activer le mode DJ ?' $true) { '1' } else { '0' })
+}
 docker compose build discobot
 if ($LASTEXITCODE -ne 0) { Exit-Install 'La préparation a échoué (voir les messages ci-dessus). Vérifie la connexion Internet et réessaie.' }
 Write-Ok 'Bot prêt.'

@@ -3,7 +3,8 @@
  * valident les contraintes de l'API (longueurs, nombre d'options, accessoires obligatoires).
  */
 import { describe, expect, it } from 'vitest';
-import { renderAudioInfo, renderClosedPanel, renderItem, renderPanel, renderQueue } from '../src/player/panel.js';
+import type { TrackAnalysis } from '../src/audio/analysis.js';
+import { djLine, renderAudioInfo, renderClosedPanel, renderItem, renderPanel, renderQueue } from '../src/player/panel.js';
 import { renderRecap } from '../src/stats/recap.js';
 import type { QueueItem } from '../src/types.js';
 
@@ -37,6 +38,10 @@ function fakePlayer(opts: { playing: boolean; queue: number; karaoke?: 'ok' | 'n
     activity: { text: '⏭️ Léa a passé « X »', at: Date.now() },
     skipVotes: new Set(['u2']),
     listeners: () => [{ id: 'u1' }, { id: 'u2' }, { id: 'u3' }],
+    roomGauge: () => '🔥 ▰▰▰▰▱ chaud',
+    drops: () => [30, 62],
+    djInfo: () => ({ enabled: false, transitions: true, hasNext: false }),
+    battlePickNow: () => undefined,
     karaokeLines: () =>
       opts.karaoke === 'ok' ? { state: 'ok', prev: 'ligne d’avant', cur: 'ligne *chantée*', next: undefined } : { state: opts.karaoke ?? 'off' },
     elapsedSec: () => 42,
@@ -85,5 +90,30 @@ describe('cartes Components V2', () => {
         mostSkipped: { title: 'Nul', n: 3 },
       }),
     );
+  });
+});
+
+describe('djLine', () => {
+  const a = (bpm: number, tonic = 9, mode: 'major' | 'minor' = 'minor') =>
+    ({ version: 2, bpm, beatJitterMs: 9, beats: [], downbeats: [], key: { tonic, mode, confidence: 0.2 }, durationSec: 200 }) as TrackAnalysis;
+  it('ne montre rien sans analyse installée', () => {
+    expect(djLine({ enabled: false, transitions: true, hasNext: true })).toBe('');
+  });
+  it('signale une analyse en cours', () => {
+    expect(djLine({ enabled: true, transitions: true, hasNext: true })).toContain('analyse du morceau en cours');
+  });
+  it('dit quand l’analyse a échoué au lieu d’attendre indéfiniment', () => {
+    expect(djLine({ enabled: true, transitions: true, hasNext: true, failed: true })).toContain('analyse impossible');
+  });
+  it('annonce une transition quand les tempos s’accordent', () => {
+    const l = djLine({ enabled: true, transitions: true, cur: a(116), next: a(122), hasNext: true });
+    expect(l).toContain('116 BPM');
+    expect(l).toContain('transition calée prévue');
+  });
+  it('prévient quand les tempos sont trop éloignés', () => {
+    expect(djLine({ enabled: true, transitions: true, cur: a(90), next: a(128), hasNext: true })).toContain('enchaînement classique');
+  });
+  it('indique les transitions coupées', () => {
+    expect(djLine({ enabled: true, transitions: false, cur: a(120), next: a(121), hasNext: true })).toContain('transitions coupées');
   });
 });

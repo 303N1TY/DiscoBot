@@ -106,3 +106,19 @@ describe('SponsorBlock', () => {
     expect(store.getSegments('inconnu', 60_000)).toBeUndefined();
   });
 });
+
+describe('radio qui apprend', () => {
+  it('compte écoutes, skips et enchaînements réussis', () => {
+    const base = { guildId: 'gR', userName: 'Alice', listenedSec: 200 };
+    store.recordPlay({ ...base, track: { ...yt('x'), meta: { title: 'x', artist: 'Daft Punk' } }, skipped: false, listeners: ['u1'], source: 'request' });
+    store.recordPlay({ ...base, track: { ...yt('y'), meta: { title: 'y', artist: 'daft punk' } }, skipped: false, source: 'radio', prevKey: 'https://youtu.be/x' });
+    store.recordPlay({ ...base, track: yt('y'), skipped: true, prevKey: 'https://youtu.be/x' });
+    store.recordPlay({ ...base, track: yt('z'), skipped: false, prevKey: 'https://youtu.be/x' });
+
+    expect(store.trackTallies('gR', ['https://youtu.be/y', 'https://youtu.be/w']).get('https://youtu.be/y')).toEqual({ n: 2, skips: 1 });
+    expect(store.trackTallies('gR', [])).toEqual(new Map());
+    expect(store.artistTallies('gR', ['DAFT PUNK']).get('daft punk')).toEqual({ n: 2, skips: 0 });
+    expect(store.followers('gR', 'https://youtu.be/x')).toEqual(new Map([['https://youtu.be/y', 1], ['https://youtu.be/z', 1]]));
+    expect(store.recentMood('gR', 0)).toEqual({ full: 3, skips: 1, reactions: 0 });
+  });
+});

@@ -49,6 +49,14 @@ export const config = {
   ffmpegPath: str('FFMPEG_PATH') ?? 'ffmpeg',
   ytdlpPath: str('YTDLP_PATH') ?? 'yt-dlp',
   dataDir: resolve(str('DATA_DIR') ?? './data'),
+  /** Taille max du cache de fichiers audio (Mo), 0 = désactivé. */
+  audioCacheMb: num('AUDIO_CACHE_MB', 3000),
+  /** Python avec beat_this + librosa (analyse tempo/tonalité) ; absent = analyse désactivée. */
+  analysisPython: str('ANALYSIS_PYTHON'),
+  analysisScript: absPath(str('ANALYSIS_SCRIPT')),
+  /** Séparation voix / instrumental (demucs) : active avec l'analyse, sauf STEMS=0. */
+  stems: str('STEMS') !== '0',
+  stemsScript: absPath(str('STEMS_SCRIPT')),
   activity: {
     /** Secret OAuth2 de l'application : sans lui, l'Activity est désactivée. */
     clientSecret: str('DISCORD_CLIENT_SECRET'),

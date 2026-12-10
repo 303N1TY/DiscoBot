@@ -4,7 +4,24 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versions : 
 
 ## [Non publié]
 
+## [1.0.0] - 2026-12-10
+
 ### Ajouté
+- Mode DJ (axe A), activé par l'analyse audio facultative (application : carte « Mode DJ » ; Docker : question de l'installeur
+  ou `WITH_ANALYSIS=1` ; code source : `ANALYSIS_PYTHON`) :
+  - cache des fichiers audio sources (`AUDIO_CACHE_MB`, LRU) : seek local, une seule passe pour la loudness ;
+  - analyse tempo / temps forts / tonalité / énergie par mesure (beat_this + librosa, `analysis/analyze.py`) ;
+  - transitions calées sur les phrases (`/config transitions`) : seul le raccord de 32 temps est encodé (A étiré au
+    tempo de B, échange des basses, voix de A coupée si la séparation est disponible), A et B restent bit-perfect ;
+  - radio qui apprend du salon (acceptation par morceau et par artiste, enchaînements réussis, tempo et tonalité,
+    exploration), favoris des seules personnes casque ouvert, accueil des nouveaux arrivants, jauge d'ambiance ;
+  - `/soiree` (arc d'énergie : montée, plateau, descente, vagues), `/battle` (duel de choix noté par le salon),
+    boutons 🔥 Drop et ⏪ Rewind (au vote), mode Edit (`/config edit`) ;
+  - séparation de pistes htdemucs (`analysis/stems.py`) : karaoké sans la voix (`/config karaoke-sans-voix`),
+    blind test a cappella (`/blindtest lancer acapella:`) ;
+  - panneau et écran du salon : tempo, tonalité et transition prévue ; sur l'écran, Drop / Rewind et réglages du DJ ;
+  - application : installation en un clic (uv télécharge un Python privé, torch CPU, beat_this, librosa, demucs ; ~1 Go).
+- Écran du salon : bouton « Reprendre » quand une session a été coupée par un redémarrage.
 - Application DiscoBot pour les débutants (`npm run app`, `src/manager/`) : interface web locale avec assistant de premier
   lancement (conditions, installation automatique de ffmpeg/yt-dlp/Deno avec sommes de contrôle, création du bot guidée,
   invitation détectée automatiquement, Spotify) puis tableau de bord (état, démarrer/arrêter, serveurs, réglages, journal,
@@ -31,8 +48,14 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versions : 
 - Écran : mode démo `?mock` (`&tab=…`, `?mock=bt|reveal|end`) pour travailler l'interface hors de Discord.
 
 ### Corrigé
+- Seek en mode *copy* : ffmpeg rejouait jusqu'à ~10 s de pré-roll avant la position demandée (seek avant `-i` sur WebM) ;
+  le seek se fait désormais après `-i`, au paquet près.
 - Écran : sans lecteur actif, le premier état arrivait au bout de 5 s (écran bloqué sur « Connexion… »).
 - Écran : le relais d'images ne suit plus les redirections et refuse les URL avec identifiants.
+- Écran : resté ouvert pendant une mise à jour du bot, il se recharge tout seul (avant : ancien code, nouvelles fonctions absentes).
+- Mode DJ : l'analyse ne plante plus (segfault numba dans l'estimation d'accordage de librosa, désactivée) ; un morceau
+  dont la loudness était déjà connue est bien mis en cache et analysé ; un morceau ajouté pendant l'écoute est analysé
+  à temps pour la transition ; un échec d'analyse est affiché et journalisé au lieu de « analyse en cours… » sans fin.
 
 ## [0.1.0]
 

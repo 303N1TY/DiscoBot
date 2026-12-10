@@ -23,12 +23,18 @@ export interface PlayRecord {
   track: SavedTrack;
   listenedSec: number;
   skipped: boolean;
+  /** Personnes présentes casque ouvert pendant l'écoute. */
+  listeners?: string[];
+  /** Provenance : demande d'une personne ou radio. */
+  source?: 'request' | 'radio';
+  /** Clé du morceau précédent (enchaînements). */
+  prevKey?: string;
 }
 
 export function recordPlay(r: PlayRecord): void {
   open()
     .prepare(
-      'INSERT INTO plays (guild_id, user_id, user_name, track_key, title, artist, track, listened_sec, skipped, played_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO plays (guild_id, user_id, user_name, track_key, title, artist, track, listened_sec, skipped, played_at, listeners, source, prev_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     )
     .run(
       r.guildId,
@@ -41,7 +47,53 @@ export function recordPlay(r: PlayRecord): void {
       r.listenedSec,
       r.skipped ? 1 : 0,
       Date.now(),
+      r.listeners ? JSON.stringify(r.listeners) : null,
+      r.source ?? null,
+      r.prevKey ?? null,
     );
+}
+
+/** Écoutes et skips par morceau sur ce serveur (radio qui apprend). */
+export function trackTallies(guildId: string, keys: string[]): Map<string, { n: number; skips: number }> {
+  const out = new Map<string, { n: number; skips: number }>();
+  if (!keys.length) return out;
+  const rows = open()
+    .prepare(`SELECT track_key AS k, COUNT(*) AS n, SUM(skipped) AS s FROM plays WHERE guild_id = ? AND track_key IN (${keys.map(() => '?').join(',')}) GROUP BY track_key`)
+    .all(guildId, ...keys) as Array<{ k: string; n: number; s: number }>;
+  for (const r of rows) out.set(r.k, { n: r.n, skips: r.s });
+  return out;
+}
+
+/** Écoutes et skips par artiste (clé en minuscules). */
+export function artistTallies(guildId: string, artists: string[]): Map<string, { n: number; skips: number }> {
+  const out = new Map<string, { n: number; skips: number }>();
+  const names = [...new Set(artists.map((a) => a.toLowerCase()))];
+  if (!names.length) return out;
+  const rows = open()
+    .prepare(
+      `SELECT LOWER(artist) AS a, COUNT(*) AS n, SUM(skipped) AS s FROM plays WHERE guild_id = ? AND LOWER(artist) IN (${names.map(() => '?').join(',')}) GROUP BY LOWER(artist)`,
+    )
+    .all(guildId, ...names) as Array<{ a: string; n: number; s: number }>;
+  for (const r of rows) out.set(r.a, { n: r.n, skips: r.s });
+  return out;
+}
+
+/** Morceaux qui ont suivi `prevKey` sans être passés, avec leur nombre. */
+export function followers(guildId: string, prevKey: string): Map<string, number> {
+  const rows = open()
+    .prepare('SELECT track_key AS k, COUNT(*) AS n FROM plays WHERE guild_id = ? AND prev_key = ? AND skipped = 0 GROUP BY track_key')
+    .all(guildId, prevKey) as Array<{ k: string; n: number }>;
+  return new Map(rows.map((r) => [r.k, r.n]));
+}
+
+/** Écoutes terminées / passées et réactions depuis `since` (jauge du salon). */
+export function recentMood(guildId: string, since: number): { full: number; skips: number; reactions: number } {
+  const p = open().prepare('SELECT COUNT(*) AS n, COALESCE(SUM(skipped), 0) AS s FROM plays WHERE guild_id = ? AND played_at >= ?').get(guildId, since) as {
+    n: number;
+    s: number;
+  };
+  const r = open().prepare('SELECT COUNT(*) AS n FROM reactions WHERE guild_id = ? AND created_at >= ?').get(guildId, since) as { n: number };
+  return { full: p.n - p.s, skips: p.s, reactions: r.n };
 }
 
 /** Derniers morceaux distincts demandés par quelqu'un (le plus récent d'abord). */
@@ -209,9 +261,15 @@ export interface GuildSettings {
   fairQueue: boolean;
   karaoke: boolean;
   radio: RadioMode;
+  /** Transitions de DJ calées sur les temps (si l'analyse audio est disponible). */
+  transitions: boolean;
+  /** Mode Edit : intros et outros trop longues raccourcies (morceaux analysés). */
+  edit: boolean;
+  /** Karaoké sans la voix (séparation demucs). */
+  karaokeNoVocals: boolean;
 }
 
-export const DEFAULT_GUILD_SETTINGS: GuildSettings = { voteSkip: true, sponsorblock: true, fairQueue: false, karaoke: false, radio: 'off' };
+export const DEFAULT_GUILD_SETTINGS: GuildSettings = { voteSkip: true, sponsorblock: true, fairQueue: false, karaoke: false, radio: 'off', transitions: true, edit: false, karaokeNoVocals: false };
 
 export function guildSettings(guildId: string): GuildSettings {
   const row = open().prepare('SELECT data FROM guild_settings WHERE guild_id = ?').get(guildId) as { data: string } | undefined;

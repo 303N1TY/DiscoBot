@@ -111,8 +111,13 @@ export function buildFfmpegArgs(i: FfmpegInput): string[] {
       .join('');
     if (headers) args.push('-headers', headers);
   }
-  if (i.seekSec && i.seekSec > 0) args.push('-ss', i.seekSec.toFixed(3));
+  const seek = i.seekSec && i.seekSec > 0 ? ['-ss', i.seekSec.toFixed(3)] : [];
+  // Encodage : seek avant -i (rapide, exact après décodage).
+  // Copie : seek après -i. Avant -i, ffmpeg repart du point d'index précédent (jusqu'à ~10 s en WebM) et garde
+  // ce pré-roll avec des timestamps négatifs ; Discord joue les paquets bruts, donc on l'entendrait.
+  if (i.decision.mode !== 'copy') args.push(...seek);
   args.push('-i', i.input, '-vn', '-sn', '-dn', '-map', '0:a:0');
+  if (i.decision.mode === 'copy') args.push(...seek);
 
   if (i.decision.mode === 'copy') {
     args.push('-c:a', 'copy');

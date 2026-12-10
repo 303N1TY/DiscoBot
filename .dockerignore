@@ -15,3 +15,4 @@ activity/dist
 .env.bak
 release
 packaging
+.venv-analysis/

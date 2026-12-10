@@ -23,6 +23,11 @@ export function allowedImage(raw: string | null): URL | undefined {
 }
 
 /** Fichier à servir sous `root` pour ce chemin d'URL, ou undefined s'il en sortirait (ou s'il est mal encodé). */
+/** Version du front : nom du script compilé dans index.html (`/assets/index-<hash>.js`), undefined si introuvable. */
+export function frontBuild(indexHtml: string): string | undefined {
+  return /\/assets\/(index-[\w-]+\.js)/.exec(indexHtml)?.[1];
+}
+
 export function staticPath(root: string, pathname: string): string | undefined {
   let decoded: string;
   try {

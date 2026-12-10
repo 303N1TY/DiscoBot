@@ -1,7 +1,7 @@
 /** Authentification Discord (Embedded App SDK) puis WebSocket vers le serveur du bot. */
 import { DiscordSDK } from '@discord/embedded-app-sdk';
 import { getState, liveReaction, setBackend, setState } from './store';
-import type { Ack, Backend, BlindtestMove, GameView, LyricsView, PlayerAction, PlayerView, ReactionView, RoomProfile, SearchItem } from './types';
+import type { Ack, Backend, BlindtestMove, GameView, LyricsView, PlayerAction, PlayerView, ReactionView, ResumeView, RoomProfile, SearchItem } from './types';
 
 /** Codes de fermeture définitifs (authentification refusée) : pas de reconnexion. */
 const FATAL: Record<number, string> = {
@@ -39,8 +39,8 @@ async function authenticate(): Promise<{ accessToken: string; instanceId: string
 }
 
 type ServerMsg =
-  | { t: 'welcome'; user: { id: string; name: string }; guild: { id: string; name: string } }
-  | { t: 'state'; state: PlayerView | null; s: number }
+  | { t: 'welcome'; user: { id: string; name: string }; guild: { id: string; name: string }; build?: string }
+  | { t: 'state'; state: PlayerView | null; s: number; resume?: ResumeView | null }
   | { t: 'lyrics'; lyrics: LyricsView | null }
   | { t: 'game'; game: GameView | null }
   | { t: 'reactions'; itemId: string | null; list: ReactionView[] }
@@ -91,9 +91,15 @@ class Socket implements Backend {
   private onMessage(m: ServerMsg): void {
     switch (m.t) {
       case 'welcome':
+        // Le bot a été mis à jour pendant que l'écran était ouvert : on recharge pour avoir le nouveau front.
+        if (m.build && import.meta.url.includes('/assets/') && !import.meta.url.endsWith(`/${m.build}`) && sessionStorage.getItem('reloadedFor') !== m.build) {
+          // Une seule fois par version : jamais de boucle si un cache sert encore l'ancienne page.
+          sessionStorage.setItem('reloadedFor', m.build);
+          return location.reload();
+        }
         return setState({ status: 'open', user: m.user, guild: m.guild });
       case 'state':
-        return setState({ player: m.state, receivedAt: Date.now() });
+        return setState({ player: m.state, resume: m.resume ?? null, receivedAt: Date.now() });
       case 'lyrics':
         return setState({ lyrics: m.lyrics });
       case 'game':
@@ -151,6 +157,11 @@ class Socket implements Backend {
 
   async bt(move: BlindtestMove): Promise<Ack> {
     const m = await this.request({ t: 'bt', ...move });
+    return m.t === 'ack' ? m : {};
+  }
+
+  async resume(): Promise<Ack> {
+    const m = await this.request({ t: 'resume' });
     return m.t === 'ack' ? m : {};
   }
 

@@ -12,3 +12,6 @@ cookies*.txt
 coverage/
 .env.bak
 release/
+
+# Environnement Python de l’analyse audio (local)
+.venv-analysis/

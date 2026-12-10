@@ -36,20 +36,23 @@ Ne pas lancer `npm start`/`npm run dev` si le conteneur Docker tourne : deux ins
 - `index.ts` — démarrage du client Discord, enregistrement des commandes, routage des interactions.
 - `manager/` — application pour débutants (`npm run app`) : `main.ts` (point d'entrée, instance unique), `server.ts` (HTTP local
   127.0.0.1 + clé de session + contrôle Host/Origin), `app.ts` (configuration, actions), `tools.ts` (téléchargement ffmpeg/yt-dlp/Deno),
-  `bot.ts` (processus du bot, arrêt par IPC), `platform.ts` / `zip.ts` (pur), `ui/` (HTML/JS sans build, CSP stricte : pas de style ni script inline).
+  `bot.ts` (processus du bot, arrêt par IPC), `dj.ts` (installation du mode DJ via uv, Python privé), `platform.ts` / `zip.ts` (pur), `ui/` (HTML/JS sans build, CSP stricte : pas de style ni script inline).
 - `setup.ts` — logique pure de l'assistant d'installation (`scripts/setup.ts`) : rendu du `.env`, contrôle des saisies, lien d'invitation.
 - `config.ts` — lecture et validation de `.env` (lu **à l'import** : dans les tests, `vi.stubEnv` + `vi.resetModules`).
 - `audio/` — `pipeline.ts` décide *copy* (Opus natif) vs *encode* et construit les arguments ffmpeg ; `loudness.ts` (EBU R128) ; `stream.ts` ;
-  `waveform.ts` (forme d'onde pour l'écran, passe séparée qui ne touche pas au son joué).
+  `waveform.ts` (forme d'onde pour l'écran, passe séparée qui ne touche pas au son joué) ; `filecache.ts` (cache LRU des fichiers sources) ;
+  mode DJ : `analysis.ts` (tempo, tonalité, Camelot ; worker `analysis/analyze.py`), `structure.ts` (drops, intro/outro par énergie de mesure),
+  `transition.ts` (plan du raccord + graphe ffmpeg, pur), `splice.ts` (flux de paquets Opus raccord → B), `stems.ts` (demucs, `analysis/stems.py`).
 - `sources/` — `resolve.ts` transforme une requête en éléments de file ; `matcher.ts` score Spotify → YouTube/SoundCloud ;
   `ytdlp.ts`, `ytmusic.ts`, `spotify.ts`, `lyrics.ts` (LRCLIB), `sponsorblock.ts`.
 - `player/` — `GuildPlayer.ts` (un lecteur par serveur : file, préchargement, boucle, radio, votes) ;
-  `panel.ts` (rendu Components V2 du panneau) ; `actions.ts` (actions partagées panneau / Activity) ; `fair.ts` (file équitable).
+  `panel.ts` (rendu Components V2 du panneau) ; `actions.ts` (actions partagées panneau / Activity) ; `fair.ts` (file équitable) ;
+  `radioscore.ts` (radio qui apprend, jauge du salon) ; `soiree.ts` (arc d'énergie de `/soiree`).
 - `commands/` — commandes slash et gestion des boutons/menus (`interactions.ts`).
 - `cache/` — SQLite via `node:sqlite` (`db.ts` : schéma + cache technique, `store.ts` : favoris, écoutes, sessions, réglages).
 - `activity/` — serveur HTTP/WebSocket de l'écran Activity (`server.ts`) ; `state.ts` produit l'instantané JSON envoyé au front ;
   `http.ts` regroupe les règles HTTP pures (préfixe `/.proxy`, domaines d'images relayés, chemins statiques).
-- `game/blindtest.ts` (boutons Discord **et** écran passent par `submit()` ; `view()` donne l'état vu par une personne),
+- `game/blindtest.ts` (boutons Discord **et** écran passent par `submit()` ; `view()` donne l'état vu par une personne), `game/battle.ts` (règles de `/battle`),
   `stats/recap.ts` (bilan hebdo), `stats/room.ts` (profil du salon), `util/`.
 
 Hors `src/` : `packaging/` (lanceurs des paquets) + `scripts/package.ts` + `.github/workflows/release.yml` (paquets avec Node embarqué) ;
@@ -79,4 +82,7 @@ Hors `src/` : `packaging/` (lanceurs des paquets) + `scripts/package.ts` + `.git
 - Le moindre ré-encodage casse le *bit-perfect* : un changement dans `audio/pipeline.ts` doit garder la décision `copy`
   quand la source est Opus et qu'aucun gain/volume n'est requis (couvert par `test/pipeline.test.ts`).
 - YouTube impose ~6 s entre extraction et téléchargement : ne pas « optimiser » le préchargement sans le mesurer.
+- En *copy*, le seek reste **après** `-i` : avant, ffmpeg garde le pré-roll WebM (timestamps négatifs) et Discord, qui joue les paquets
+  bruts, l'entendrait. Une transition de DJ ne ré-encode que le raccord : A et B restent copiés (`splice.ts`, StreamType.Opus).
+- Analyse et stems : Python facultatif (`ANALYSIS_PYTHON`, venv local `.venv-analysis/`). Bumper `ANALYSIS_VERSION` si le calcul change.
 - Le chiffrement DAVE est géré par `@discordjs/voice` + `@snazzah/davey` (natif) : ne pas changer ces versions à la légère.

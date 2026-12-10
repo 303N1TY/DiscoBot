@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { allowedImage, staticPath, stripProxy } from '../src/activity/http.js';
+import { allowedImage, frontBuild, staticPath, stripProxy } from '../src/activity/http.js';
 
 describe('écran : préfixe /.proxy', () => {
   it('le retire, garde la requête', () => {
@@ -39,5 +39,12 @@ describe('écran : fichiers statiques', () => {
     expect(staticPath(root, '/%2e%2e/secret')).toBeUndefined();
     expect(staticPath(root, '/%E0%A4%A')).toBeUndefined();
     expect(staticPath(root, '/a%00.js')).toBeUndefined();
+  });
+});
+
+describe('version du front', () => {
+  it('lit le nom du script compilé dans index.html', () => {
+    expect(frontBuild('<script type="module" crossorigin src="/assets/index-BoqMH1TE.js"></script>')).toBe('index-BoqMH1TE.js');
+    expect(frontBuild('<html></html>')).toBeUndefined();
   });
 });

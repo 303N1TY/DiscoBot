@@ -1,0 +1,4 @@
+beat_this @ https://github.com/CPJKU/beat_this/archive/refs/heads/main.zip
+librosa>=0.10
+soxr
+demucs>=4.1

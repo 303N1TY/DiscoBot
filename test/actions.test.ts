@@ -46,6 +46,7 @@ function fakePlayer() {
     },
     elapsedSec: () => 42,
     listeners: () => [],
+    djInfo: () => ({ enabled: false, transitions: true, hasNext: true }),
     activity: undefined,
     lyrics: undefined,
   };
@@ -103,6 +104,18 @@ describe('actions partagées (panneau et écran)', () => {
     expect(p.settings.fair).toBe(true);
     expect(p.notes).toHaveLength(3);
   });
+
+  it('réserve les réglages du DJ aux personnes qui gèrent les salons', async () => {
+    const p = fakePlayer();
+    const r = await runAction(p, who, { type: 'dj', setting: 'transitions' });
+    expect(r.reply).toMatch(/Réservé/);
+    expect(p.notes).toEqual([]);
+  });
+
+  it('refuse un réglage DJ inconnu', async () => {
+    const r = await runAction(fakePlayer(), { ...who, privileged: true }, { type: 'dj', setting: 'volume' as never });
+    expect(r.reply).toMatch(/inconnu/);
+  });
 });
 
 describe('instantané de l’écran', () => {
@@ -112,6 +125,7 @@ describe('instantané de l’écran', () => {
     expect(v.current?.cover).toMatch(/^\/\.proxy\/img\?u=https%3A%2F%2Fi\.ytimg\.com/);
     expect(v.queue.map((q) => q.id)).toEqual(['a', 'b', 'c']);
     expect(v.settings).toEqual({ loop: 'off', radio: 'off', karaoke: false, fair: false });
+    expect(v.dj).toBeUndefined();
   });
   it('cache un extrait de blind test', () => {
     const p = fakePlayer();
