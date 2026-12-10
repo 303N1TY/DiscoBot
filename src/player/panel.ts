@@ -14,6 +14,8 @@ import {
   ThumbnailBuilder,
   type MessageActionRowComponentBuilder,
 } from 'discord.js';
+import { camelot, type TrackAnalysis } from '../audio/analysis.js';
+import { MAX_TEMPO_GAP } from '../audio/transition.js';
 import { totals as battleTotals } from '../game/battle.js';
 import { getLoudness } from '../cache/db.js';
 import { activityEnabled } from '../config.js';
@@ -67,6 +69,23 @@ export function qualityBadge(p: GuildPlayer): string {
   }
   const why = s.decision.reason.replace(/^ré-encodage unique \((.*)\)$/, '$1');
   return `◇ **Encodé une fois** · Opus ${s.bitrateKbps} kbps · ${why}`;
+}
+
+/** Ligne « mode DJ » du panneau : tempo/tonalité du morceau et ce qui se passera à l'enchaînement. Vide si le DJ est inactif. */
+export function djLine(info: { enabled: boolean; transitions: boolean; cur?: TrackAnalysis; next?: TrackAnalysis; hasNext: boolean }): string {
+  if (!info.enabled) return '';
+  const tag = (a: TrackAnalysis) => {
+    const k = a.key ? ` · ${camelot(a.key).num}${camelot(a.key).letter}` : '';
+    return `${Math.round(a.bpm)} BPM${k}`;
+  };
+  if (!info.cur) return '🎧 DJ · analyse du morceau en cours…';
+  const bits = [`🎧 DJ · ${tag(info.cur)}`];
+  if (!info.hasNext) return bits.join('');
+  if (!info.transitions) bits.push('transitions coupées');
+  else if (!info.next) bits.push('suivant : analyse en cours…');
+  else if (Math.abs(info.next.bpm - info.cur.bpm) / info.cur.bpm > MAX_TEMPO_GAP) bits.push(`suivant ${tag(info.next)} : tempos trop éloignés, enchaînement classique`);
+  else bits.push(`suivant ${tag(info.next)} : ✓ transition calée prévue`);
+  return bits.join(' · ');
 }
 
 function statusLine(p: GuildPlayer): string {
@@ -160,7 +179,7 @@ export function renderPanel(p: GuildPlayer) {
   c.addSeparatorComponents((sep) => sep.setSpacing(SeparatorSpacingSize.Small));
 
   c.addSectionComponents(
-    new SectionBuilder().addTextDisplayComponents(text(`-# ${qualityBadge(p)}`)).setButtonAccessory(btn('player:info', 'ℹ️', ButtonStyle.Secondary, { label: 'Audio' })),
+    new SectionBuilder().addTextDisplayComponents(text(`-# ${[qualityBadge(p), djLine(p.djInfo())].filter(Boolean).join('\n-# ')}`)).setButtonAccessory(btn('player:info', 'ℹ️', ButtonStyle.Secondary, { label: 'Audio' })),
   );
 
   const next = p.queue[0];

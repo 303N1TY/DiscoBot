@@ -187,7 +187,10 @@ export function analyzeTrack(pageUrl: string, file: string): Promise<TrackAnalys
     .then((out) => {
       const raw = out ? parseAnalyzerOutput(out) : undefined;
       const a = raw ? buildAnalysis(raw) : undefined;
-      if (a) cache.putAnalysis(pageUrl, a);
+      if (a) {
+        cache.putAnalysis(pageUrl, a);
+        console.log(`[dj] analysé : ${pageUrl} → ${a.bpm} BPM${a.key ? ` ${camelot(a.key).num}${camelot(a.key).letter}` : ''}`);
+      } else if (out) console.warn(`[dj] sortie d'analyse illisible pour ${pageUrl}`);
       return a;
     })
     .finally(() => inFlight.delete(pageUrl));
@@ -200,12 +203,17 @@ function runWorker(file: string): Promise<string | undefined> {
   return new Promise((done) => {
     const child = spawn(config.analysisPython!, [config.analysisScript ?? SCRIPT, file], { windowsHide: true, env: { ...process.env, FFMPEG_PATH: config.ffmpegPath } });
     let out = '';
+    let err = '';
     const timer = setTimeout(() => child.kill(), 3 * 60_000);
     child.stdout.setEncoding('utf8').on('data', (d: string) => (out += d));
-    child.stderr.resume();
-    child.on('error', () => done(undefined));
+    child.stderr.setEncoding('utf8').on('data', (d: string) => (err = (err + d).slice(-2000)));
+    child.on('error', (e) => {
+      console.warn(`[dj] analyse impossible (${config.analysisPython}) : ${e.message}`);
+      done(undefined);
+    });
     child.on('close', (code) => {
       clearTimeout(timer);
+      if (code !== 0) console.warn(`[dj] analyse échouée (code ${code}) : ${err.trim().split('\n').slice(-3).join(' | ')}`);
       done(code === 0 ? out : undefined);
     });
   });

@@ -26,7 +26,11 @@ export function parseLoudnormOutput(stderr: string): Loudness | undefined {
 /** Mesure EBU R128 du morceau entier (en arrière-plan). Résultat mis en cache. */
 export function measureLoudness(pageUrl: string, stream: StreamInfo): Promise<Loudness | undefined> {
   const cached = cache.getLoudness(pageUrl);
-  if (cached) return Promise.resolve(cached);
+  if (cached) {
+    // Loudness déjà connue : le fichier doit quand même entrer dans le cache (seek local, analyse du mode DJ).
+    void ensureCached(pageUrl, stream);
+    return Promise.resolve(cached);
+  }
   const pending = inFlight.get(pageUrl);
   if (pending) return pending;
 
