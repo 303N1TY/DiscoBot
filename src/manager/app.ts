@@ -11,7 +11,6 @@ import { cleanInput, inviteUrl, looksLikeBotToken, parseEnv, renderEnv } from '.
 import { BotProcess, type BotState } from './bot.js';
 import { type BotInfo, checkBotToken, checkDiscordClientSecret, checkSpotify, type GuildInfo, listBotGuilds } from './checks.js';
 import { autostartFile, tailscaleCandidates } from './platform.js';
-import { DjMode, type DjState } from './dj.js';
 import { Tools, type ToolState } from './tools.js';
 
 const run = promisify(execFile);
@@ -37,7 +36,6 @@ export type AppState = {
   setupDone: boolean;
   tools: ToolState[];
   toolsReady: boolean;
-  dj: DjState;
   bot?: BotInfo & { inviteUrl: string };
   guilds?: GuildInfo[];
   spotify: boolean;
@@ -52,7 +50,6 @@ const failure = (message: string): Result => ({ ok: false, message });
 
 export class App {
   readonly tools: Tools;
-  readonly dj: DjMode;
   readonly bot: BotProcess;
   private env: Record<string, string>;
   private settings: Settings;
@@ -74,7 +71,6 @@ export class App {
     this.env = existsSync(this.envPath) ? parseEnv(readFileSync(this.envPath, 'utf8')) : {};
     this.settings = { runBotOnLaunch: true, ...this.readSettings() };
     this.tools = new Tools(join(dataDir, 'tools'), () => this.changed());
-    this.dj = new DjMode(join(dataDir, 'dj'), join(appRoot, 'analysis', 'requirements.txt'), () => this.changed());
     this.bot = new BotProcess(
       join(dataDir, 'logs', 'discobot.log'),
       () => this.changed(),
@@ -142,7 +138,6 @@ export class App {
       setupDone: Boolean(this.settings.setupDone),
       tools: this.tools.list(),
       toolsReady: this.tools.ready,
-      dj: this.dj.state,
       bot: bot && this.env.DISCORD_TOKEN ? { ...bot, inviteUrl: inviteUrl(bot.id) } : undefined,
       guilds: this.guilds,
       spotify: Boolean(this.env.SPOTIFY_CLIENT_ID && this.env.SPOTIFY_CLIENT_SECRET),
@@ -294,10 +289,6 @@ export class App {
         FFMPEG_PATH: this.tools.path('ffmpeg')!,
         YTDLP_PATH: this.tools.path('ytdlp')!,
         ACTIVITY_DIST: join(this.appRoot, 'activity', 'dist'),
-        // Mode DJ : seulement s'il est installé (sinon le bot garde les enchaînements classiques).
-        ...(this.dj.python
-          ? { ANALYSIS_PYTHON: this.dj.python, TORCH_HOME: join(this.dj.modelsDir, 'torch'), HF_HOME: join(this.dj.modelsDir, 'hf') }
-          : { ANALYSIS_PYTHON: '' }),
         // Deno (utilisé par yt-dlp pour YouTube) doit être trouvable : outils de l'application en tête du PATH.
         PATH: [toolDirs, systemPath].join(delimiter),
         NO_COLOR: '1',

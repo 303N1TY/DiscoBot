@@ -21,8 +21,6 @@ export interface PlayableInput {
   seekSec?: number;
   /** Page du morceau : clé du cache de fichiers audio. */
   pageUrl?: string;
-  /** Fichier à lire à la place de la source (instrumental, voix seule…). */
-  inputFile?: string;
 }
 
 /**
@@ -36,7 +34,7 @@ export function createPlayable<T extends object | null>(input: PlayableInput, me
   };
 
   // Fichier en cache : ffmpeg le lit directement (seek instantané, pas d'appel à yt-dlp).
-  const file = input.inputFile ?? (input.pageUrl ? cachedFile(input.pageUrl, input.stream.acodec) : undefined);
+  const file = input.pageUrl ? cachedFile(input.pageUrl, input.stream.acodec) : undefined;
   const ffmpeg = spawn(
     config.ffmpegPath,
     buildFfmpegArgs({ input: file ?? 'pipe:0', seekSec: input.seekSec, decision: input.decision, bitrateKbps: input.bitrateKbps }),

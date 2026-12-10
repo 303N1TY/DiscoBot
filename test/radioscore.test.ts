@@ -16,11 +16,10 @@ describe('radio : taux d’acceptation', () => {
 });
 
 describe('radio : score des candidats', () => {
-  it('préfère ce qui a bien suivi, les favoris et le tempo compatible', () => {
+  it('préfère ce qui a bien suivi et les favoris', () => {
     const base = scoreCandidate({ key: 'a' }, ctx());
     expect(scoreCandidate({ key: 'a' }, ctx({ followed: new Map([['a', 2]]) }))).toBeGreaterThan(base);
     expect(scoreCandidate({ key: 'a', fans: 2 }, ctx())).toBeGreaterThan(base);
-    expect(scoreCandidate({ key: 'a' }, ctx({ tempoGap: () => 0.02 }))).toBeGreaterThan(scoreCandidate({ key: 'a' }, ctx({ tempoGap: () => 0.3 })));
   });
 
   it('pénalise un artiste souvent passé et les répétitions', () => {

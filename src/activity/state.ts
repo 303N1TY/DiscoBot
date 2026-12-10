@@ -1,6 +1,4 @@
 /** Instantané du lecteur envoyé à l'écran de l'Activity (JSON, sans objet Discord). */
-import { guildSettings } from '../cache/store.js';
-import { djLine } from '../player/panel.js';
 import { coverUrl, type GuildPlayer, type LoopMode, type RadioMode } from '../player/GuildPlayer.js';
 import type { QueueItem } from '../types.js';
 
@@ -36,20 +34,6 @@ export interface PlayerView {
   activity?: string;
   lyricsKey?: string;
   listeners: { id: string; name: string; avatar: string }[];
-  /** Mode DJ : absent si l'analyse audio n'est pas installée. */
-  dj?: DjView;
-}
-
-export interface DjView {
-  /** Ce que fait le DJ (tempo, tonalité, transition prévue). */
-  line: string;
-  /** Transition en cours de lecture. */
-  mixing: boolean;
-  /** Un drop plus loin dans le morceau / un drop déjà passé. */
-  dropAhead: boolean;
-  dropBehind: boolean;
-  rewindVotes: number;
-  settings: { transitions: boolean; edit: boolean; karaokeNoVocals: boolean };
 }
 
 /** Session coupée par un redémarrage, que l'écran peut proposer de reprendre. */
@@ -97,13 +81,7 @@ export function snapshot(p: GuildPlayer): PlayerView {
       positionSec: p.elapsedSec(),
       paused: p.paused,
       bitPerfect: copy,
-      badge: s.transitionUntil && p.elapsedSec() < s.transitionUntil
-        ? 'Transition DJ · raccord calé sur les temps'
-        : s.instrumental
-          ? `Karaoké sans la voix · Opus ${s.bitrateKbps} kbps`
-          : copy
-            ? `Bit-perfect · Opus${abr ? ` ${abr} kbps` : ''}`
-            : `Encodé une fois · Opus ${s.bitrateKbps} kbps`,
+      badge: copy ? `Bit-perfect · Opus${abr ? ` ${abr} kbps` : ''}` : `Encodé une fois · Opus ${s.bitrateKbps} kbps`,
       accent: s.accent,
       skipVotes: p.skipVotes.size,
       skipNeeded: voting ? Math.ceil(listeners.length / 2) : 0,
@@ -120,25 +98,7 @@ export function snapshot(p: GuildPlayer): PlayerView {
     settings: { loop: p.settings.loop, radio: p.settings.radio, karaoke: p.settings.karaoke, fair: p.settings.fair },
     activity: recent,
     lyricsKey: p.lyrics ? `${p.lyrics.itemId}:${p.lyrics.loading ? 'l' : p.lyrics.lines ? 'ok' : 'none'}` : undefined,
-    dj: djView(p),
     listeners: listeners.map((m) => ({ id: m.id, name: m.displayName, avatar: proxied(m.displayAvatarURL({ size: 64, extension: 'webp' }))! })),
-  };
-}
-
-function djView(p: GuildPlayer): DjView | undefined {
-  const info = p.djInfo();
-  if (!info.enabled) return undefined;
-  const s = p.current;
-  const t = p.elapsedSec();
-  const drops = s && !s.clip ? p.drops() : [];
-  const g = guildSettings(p.guildId);
-  return {
-    line: djLine(info).replace(/^🎧 DJ · /, ''),
-    mixing: Boolean(s?.transitionUntil && t < s.transitionUntil),
-    dropAhead: drops.some((d) => d > t + 1),
-    dropBehind: drops.some((d) => d <= t - 2),
-    rewindVotes: s?.rewindVotes?.size ?? 0,
-    settings: { transitions: g.transitions, edit: g.edit, karaokeNoVocals: g.karaokeNoVocals },
   };
 }
 

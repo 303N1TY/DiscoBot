@@ -1,7 +1,7 @@
 /**
  * Radio qui apprend du salon, sans infrastructure : score des candidats à partir des écoutes passées
- * (taux d'acceptation bayésien par morceau et par artiste, enchaînements réussis), de la compatibilité
- * musicale (tempo, tonalité) et d'une part d'exploration. Jauge d'ambiance du salon.
+ * (taux d'acceptation bayésien par morceau et par artiste, enchaînements réussis), d'un poids de continuité
+ * avec le morceau courant (`continuity.ts`) et d'une part d'exploration. Jauge d'ambiance du salon.
  * Fonctions pures, testées (`test/radioscore.test.ts`).
  */
 
@@ -28,6 +28,8 @@ export interface Candidate {
   artist?: string;
   /** Favori d'une ou plusieurs personnes qui écoutent vraiment. */
   fans?: number;
+  /** Multiplicateur externe (continuité avec le morceau courant, voir `continuity.ts`). */
+  boost?: number;
 }
 
 export interface ScoreContext {
@@ -37,10 +39,6 @@ export interface ScoreContext {
   followed: Map<string, number>;
   /** Clés jouées récemment (pénalité de répétition). */
   recent: Set<string>;
-  /** Écart de tempo relatif avec le morceau courant, s'il est connu (0 = identique). */
-  tempoGap?: (key: string) => number | undefined;
-  /** Compatibilité harmonique 0..1, si elle est connue. */
-  keyMatch?: (key: string) => number | undefined;
 }
 
 export interface Scored<C extends Candidate = Candidate> {
@@ -53,12 +51,8 @@ export function scoreCandidate(c: Candidate, ctx: ScoreContext): number {
   let s = acceptance(ctx.tracks.get(c.key)) * (c.artist ? 0.5 + acceptance(ctx.artists.get(c.artist.toLowerCase())) * 0.5 / PRIOR_MEAN : 1);
   s *= 1 + Math.min(ctx.followed.get(c.key) ?? 0, 3) * 0.15;
   s *= 1 + Math.min(c.fans ?? 0, 3) * 0.2;
-  const gap = ctx.tempoGap?.(c.key);
-  if (gap !== undefined) s *= gap <= 0.06 ? 1.15 : gap <= 0.12 ? 1 : 0.9;
-  const km = ctx.keyMatch?.(c.key);
-  if (km !== undefined) s *= 1 + km * 0.1;
   if (ctx.recent.has(c.key)) s *= 0.1;
-  return s;
+  return s * (c.boost ?? 1);
 }
 
 /**

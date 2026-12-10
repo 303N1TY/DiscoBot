@@ -1,5 +1,4 @@
 import { ContainerBuilder, MessageFlags, SlashCommandBuilder, TextDisplayBuilder } from 'discord.js';
-import { stemsEnabled } from '../audio/stems.js';
 import * as db from '../cache/db.js';
 import { blindtestLeaderboard, favoritesOf, guildTracks, toSaved } from '../cache/store.js';
 import { BlindTest, cleanPool, getGame, MIN_POOL } from '../game/blindtest.js';
@@ -20,8 +19,7 @@ export const blindtest: Command = {
           o.setName('source').setDescription('Favoris du salon, classiques du serveur, une playlist sauvegardée ou un lien de playlist').setRequired(true).setAutocomplete(true),
         )
         .addIntegerOption((o) => o.setName('manches').setDescription('Nombre de manches (10 par défaut)').setMinValue(3).setMaxValue(30))
-        .addIntegerOption((o) => o.setName('duree').setDescription('Durée d’un extrait en secondes (20 par défaut)').setMinValue(8).setMaxValue(40))
-        .addBooleanOption((o) => o.setName('acapella').setDescription('Manches a cappella : seulement la voix (séparation de pistes)')),
+        .addIntegerOption((o) => o.setName('duree').setDescription('Durée d’un extrait en secondes (20 par défaut)').setMinValue(8).setMaxValue(40)),
     )
     .addSubcommand((s) => s.setName('stop').setDescription('Arrête la partie en cours'))
     .addSubcommand((s) => s.setName('classement').setDescription('Classement de tous les temps du serveur')),
@@ -94,11 +92,8 @@ export const blindtest: Command = {
     }
     const rounds = Math.min(i.options.getInteger('manches') ?? 10, pool.length);
     const clip = i.options.getInteger('duree') ?? 20;
-    const acapella = (i.options.getBoolean('acapella') ?? false) && stemsEnabled();
-    BlindTest.start([i.guildId, player, ch!, pool, rounds, clip, i.user.id, acapella]);
-    return i.editReply(
-      `🎯 **${esc(i.member.displayName)}** lance un blind test${acapella ? ' **a cappella** 🎙️' : ''} sur ${esc(label)} : ${rounds} manches de ${clip} s. Tout le monde dans <#${player.channelId}> peut jouer !`,
-    );
+    BlindTest.start([i.guildId, player, ch!, pool, rounds, clip, i.user.id]);
+    return i.editReply(`🎯 **${esc(i.member.displayName)}** lance un blind test sur ${esc(label)} : ${rounds} manches de ${clip} s. Tout le monde dans <#${player.channelId}> peut jouer !`);
   },
   async autocomplete(i) {
     const q = i.options.getFocused().toLowerCase();
