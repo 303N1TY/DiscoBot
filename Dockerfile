@@ -20,9 +20,22 @@ RUN apt-get update \
  && /opt/ytdlp/bin/pip install --no-cache-dir "yt-dlp[default]" \
  && chown -R node:node /opt/ytdlp
 
+# Analyse tempo/tonalité (mode DJ), facultative : ~800 Mo de plus (torch CPU).
+# docker compose build --build-arg WITH_ANALYSIS=1
+ARG WITH_ANALYSIS=0
+COPY analysis/requirements.txt /tmp/analysis-requirements.txt
+RUN if [ "$WITH_ANALYSIS" = "1" ]; then \
+      apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/* \
+      && python3 -m venv /opt/analysis \
+      && /opt/analysis/bin/pip install --no-cache-dir torch torchaudio --index-url https://download.pytorch.org/whl/cpu \
+      && /opt/analysis/bin/pip install --no-cache-dir -r /tmp/analysis-requirements.txt; \
+    fi
+
 ENV PATH="/opt/ytdlp/bin:${PATH}" \
     NODE_ENV=production \
-    DATA_DIR=/data
+    DATA_DIR=/data \
+    TORCH_HOME=/data/models/torch \
+    HF_HOME=/data/models/hf
 
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -30,6 +43,7 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY tsconfig.json ./
 COPY src ./src
 COPY scripts ./scripts
+COPY analysis ./analysis
 COPY --from=activity /activity/dist ./activity/dist
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 

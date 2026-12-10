@@ -1,5 +1,7 @@
 import { ChannelType, ContainerBuilder, PermissionFlagsBits, SlashCommandBuilder, TextDisplayBuilder } from 'discord.js';
 import { guildSettings, updateGuildSettings, type GuildSettings } from '../cache/store.js';
+import { analysisEnabled } from '../audio/analysis.js';
+import { stemsEnabled } from '../audio/stems.js';
 import { messageContentEnabled } from '../intents.js';
 import { RADIO_TEXT } from '../player/panel.js';
 import { V2_EPHEMERAL, type Command } from './shared.js';
@@ -16,6 +18,9 @@ function summary(s: GuildSettings): string {
     `**File équitable** · ${onOff(s.fairQueue)}`,
     `**Karaoké** · ${onOff(s.karaoke)}`,
     `**Radio** · ${RADIO_TEXT[s.radio]}`,
+    `**Karaoké sans la voix** · ${onOff(s.karaokeNoVocals)}${stemsEnabled() ? '' : ' · ⚠️ séparation de pistes non installée'}`,
+    `**Mode Edit** · ${onOff(s.edit)} (intros et outros trop longues raccourcies)`,
+    `**Transitions DJ** · ${onOff(s.transitions)}${analysisEnabled() ? ' (calées sur les temps quand les tempos s’accordent)' : ' · ⚠️ analyse audio non installée (`ANALYSIS_PYTHON`)'}`,
   ].join('\n');
 }
 
@@ -48,6 +53,24 @@ export const configCmd: Command = {
         .setName('sponsorblock')
         .setDescription('Couper les passages non musicaux des clips YouTube')
         .addBooleanOption((o) => o.setName('actif').setDescription('Activer ou non').setRequired(true)),
+    )
+    .addSubcommand((s) =>
+      s
+        .setName('transitions')
+        .setDescription('Enchaîner les morceaux comme un DJ (calés sur les temps, échange des basses)')
+        .addBooleanOption((o) => o.setName('actif').setDescription('Activer ou non').setRequired(true)),
+    )
+    .addSubcommand((s) =>
+      s
+        .setName('edit')
+        .setDescription('Raccourcir les intros et outros trop longues (morceaux analysés)')
+        .addBooleanOption((o) => o.setName('actif').setDescription('Activer ou non').setRequired(true)),
+    )
+    .addSubcommand((s) =>
+      s
+        .setName('karaoke-sans-voix')
+        .setDescription('En karaoké, jouer l’instrumental (voix retirée par séparation de pistes)')
+        .addBooleanOption((o) => o.setName('actif').setDescription('Activer ou non').setRequired(true)),
     ),
   async run(i) {
     const sub = i.options.getSubcommand();
@@ -71,6 +94,15 @@ export const configCmd: Command = {
         break;
       case 'sponsorblock':
         s = updateGuildSettings(i.guildId, { sponsorblock: i.options.getBoolean('actif', true) });
+        break;
+      case 'karaoke-sans-voix':
+        s = updateGuildSettings(i.guildId, { karaokeNoVocals: i.options.getBoolean('actif', true) });
+        break;
+      case 'edit':
+        s = updateGuildSettings(i.guildId, { edit: i.options.getBoolean('actif', true) });
+        break;
+      case 'transitions':
+        s = updateGuildSettings(i.guildId, { transitions: i.options.getBoolean('actif', true) });
         break;
     }
     const c = new ContainerBuilder().setAccentColor(0x5865f2).addTextDisplayComponents(new TextDisplayBuilder().setContent(summary(s) + extra));

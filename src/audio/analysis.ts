@@ -1,0 +1,210 @@
+/**
+ * Analyse musicale (tempo, temps forts, tonalité) pour le mode DJ.
+ * Le worker Python (`analysis/analyze.py`) ne fournit que les temps détectés et le chroma moyen ;
+ * tout le reste est calculé ici, en fonctions pures testées. Résultats en cache SQLite (table `analysis`).
+ */
+import { spawn } from 'node:child_process';
+import { resolve } from 'node:path';
+import * as cache from '../cache/db.js';
+import { config } from '../config.js';
+import { findDrops, introEnd, outroStart, trackEnergy } from './structure.js';
+
+/** À incrémenter si le calcul change : les anciennes analyses sont alors refaites. */
+export const ANALYSIS_VERSION = 2;
+
+export interface RawAnalysis {
+  beats: number[];
+  downbeats: number[];
+  chroma: number[];
+  duration: number;
+  /** Énergie RMS de chaque mesure (dB), entre deux temps forts consécutifs. */
+  barEnergy?: number[];
+}
+
+export type KeyMode = 'major' | 'minor';
+
+export interface MusicalKey {
+  /** Tonique, 0 = do … 11 = si. */
+  tonic: number;
+  mode: KeyMode;
+  /** Écart de corrélation avec la 2e tonalité candidate (0 = indécis). */
+  confidence: number;
+}
+
+export interface TrackAnalysis {
+  version: number;
+  bpm: number;
+  /** Écart-type des intervalles entre temps retenus (ms) : régularité du tempo. */
+  beatJitterMs: number;
+  beats: number[];
+  downbeats: number[];
+  key?: MusicalKey;
+  durationSec: number;
+  /** Énergie typique (dB, médiane des mesures) : mode Soirée. */
+  energy?: number;
+  /** Drops / entrées de refrain (s) : 🔥 et ⏪ Rewind. */
+  drops?: number[];
+  /** Fin d'une intro trop longue / début d'une outro trop longue (s) : mode Edit. */
+  introEnd?: number;
+  outroStart?: number;
+}
+
+const isNumArray = (v: unknown): v is number[] => Array.isArray(v) && v.every((x) => typeof x === 'number' && Number.isFinite(x));
+
+/** Lit la ligne JSON du worker ; undefined si elle est incomplète ou invalide. */
+export function parseAnalyzerOutput(stdout: string): RawAnalysis | undefined {
+  try {
+    const j = JSON.parse(stdout.trim()) as Partial<RawAnalysis> & { bar_energy?: unknown };
+    if (!isNumArray(j.beats) || !isNumArray(j.downbeats) || !isNumArray(j.chroma) || j.chroma.length !== 12) return undefined;
+    if (typeof j.duration !== 'number') return undefined;
+    const barEnergy = isNumArray(j.bar_energy) ? j.bar_energy : undefined;
+    return { beats: j.beats, downbeats: j.downbeats, chroma: j.chroma, duration: j.duration, barEnergy };
+  } catch {
+    return undefined;
+  }
+}
+
+function median(xs: number[]): number {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
+}
+
+/**
+ * Tempo à partir des temps détectés : on écarte les intervalles à plus de 15 % de la médiane
+ * (temps manqués, breaks), puis on moyenne le reste.
+ */
+export function estimateTempo(beats: number[]): { bpm: number; beatJitterMs: number } | undefined {
+  if (beats.length < 8) return undefined;
+  const iv: number[] = [];
+  for (let i = 1; i < beats.length; i++) iv.push(beats[i]! - beats[i - 1]!);
+  const m = median(iv);
+  if (m <= 0) return undefined;
+  const kept = iv.filter((d) => Math.abs(d - m) <= 0.15 * m);
+  const mean = kept.reduce((a, b) => a + b, 0) / kept.length;
+  const sd = Math.sqrt(kept.reduce((a, d) => a + (d - mean) ** 2, 0) / kept.length);
+  return { bpm: Math.round((60 / mean) * 100) / 100, beatJitterMs: Math.round(sd * 10000) / 10 };
+}
+
+/** Profils de Krumhansl-Kessler (majeur, mineur), tonique en position 0. */
+const MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+const MINOR = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+
+function pearson(a: number[], b: number[]): number {
+  const ma = a.reduce((x, y) => x + y, 0) / a.length;
+  const mb = b.reduce((x, y) => x + y, 0) / b.length;
+  let num = 0;
+  let da = 0;
+  let db = 0;
+  for (let i = 0; i < a.length; i++) {
+    num += (a[i]! - ma) * (b[i]! - mb);
+    da += (a[i]! - ma) ** 2;
+    db += (b[i]! - mb) ** 2;
+  }
+  return da && db ? num / Math.sqrt(da * db) : 0;
+}
+
+/** Tonalité la plus probable (Krumhansl sur chroma). Fiable à ~70 % : à n'utiliser que comme bonus. */
+export function estimateKey(chroma: number[]): MusicalKey | undefined {
+  if (chroma.length !== 12 || chroma.every((c) => c === chroma[0])) return undefined;
+  const scores: { tonic: number; mode: KeyMode; r: number }[] = [];
+  for (let t = 0; t < 12; t++) {
+    const rot = chroma.map((_, i) => chroma[(i + t) % 12]!);
+    scores.push({ tonic: t, mode: 'major', r: pearson(rot, MAJOR) }, { tonic: t, mode: 'minor', r: pearson(rot, MINOR) });
+  }
+  scores.sort((a, b) => b.r - a.r);
+  const [best, second] = scores;
+  return { tonic: best!.tonic, mode: best!.mode, confidence: Math.round((best!.r - second!.r) * 1000) / 1000 };
+}
+
+/** Notation Camelot (roue des DJ) : do majeur = 8B, la mineur = 8A. */
+export function camelot(k: Pick<MusicalKey, 'tonic' | 'mode'>): { num: number; letter: 'A' | 'B' } {
+  const majorTonic = k.mode === 'major' ? k.tonic : (k.tonic + 3) % 12;
+  return { num: ((majorTonic * 7 + 7) % 12) + 1, letter: k.mode === 'major' ? 'B' : 'A' };
+}
+
+/** Compatibilité harmonique : 1 même case, 0,8 case voisine ou relative, 0 sinon. */
+export function keyCompatibility(a: Pick<MusicalKey, 'tonic' | 'mode'>, b: Pick<MusicalKey, 'tonic' | 'mode'>): number {
+  const ca = camelot(a);
+  const cb = camelot(b);
+  if (ca.num === cb.num) return ca.letter === cb.letter ? 1 : 0.8;
+  const d = Math.abs(ca.num - cb.num);
+  return ca.letter === cb.letter && (d === 1 || d === 11) ? 0.8 : 0;
+}
+
+/**
+ * Écart relatif de tempo entre deux morceaux, en tenant compte du demi/double tempo
+ * (un 70 BPM se cale sur un 140). 0 = identique.
+ */
+export function tempoGap(a: number, b: number): number {
+  return Math.min(...[b, b * 2, b / 2].map((x) => Math.abs(a - x) / a));
+}
+
+/** Construit le résultat final à partir de la sortie brute du worker. */
+export function buildAnalysis(raw: RawAnalysis): TrackAnalysis | undefined {
+  const t = estimateTempo(raw.beats);
+  if (!t) return undefined;
+  const E = raw.barEnergy ?? [];
+  return {
+    version: ANALYSIS_VERSION,
+    ...t,
+    beats: raw.beats,
+    downbeats: raw.downbeats,
+    key: estimateKey(raw.chroma),
+    durationSec: raw.duration,
+    energy: trackEnergy(E),
+    drops: findDrops(raw.downbeats, E),
+    introEnd: introEnd(raw.downbeats, E),
+    outroStart: outroStart(raw.downbeats, E),
+  };
+}
+
+export function analysisEnabled(): boolean {
+  return Boolean(config.analysisPython);
+}
+
+/** Analyse en cache, si elle est à jour. */
+export function getAnalysis(pageUrl: string): TrackAnalysis | undefined {
+  const a = cache.getAnalysis(pageUrl);
+  return a && a.version === ANALYSIS_VERSION ? a : undefined;
+}
+
+// Une analyse à la fois : ~10 s de CPU sur 4 threads, inutile d'en lancer plusieurs.
+let chain: Promise<unknown> = Promise.resolve();
+const inFlight = new Map<string, Promise<TrackAnalysis | undefined>>();
+const SCRIPT = resolve('analysis/analyze.py');
+
+/** Analyse un fichier du cache audio en arrière-plan ; résultat mis en cache. */
+export function analyzeTrack(pageUrl: string, file: string): Promise<TrackAnalysis | undefined> {
+  const done = getAnalysis(pageUrl);
+  if (done || !analysisEnabled()) return Promise.resolve(done);
+  const pending = inFlight.get(pageUrl);
+  if (pending) return pending;
+  const p = chain
+    .then(() => runWorker(file))
+    .then((out) => {
+      const raw = out ? parseAnalyzerOutput(out) : undefined;
+      const a = raw ? buildAnalysis(raw) : undefined;
+      if (a) cache.putAnalysis(pageUrl, a);
+      return a;
+    })
+    .finally(() => inFlight.delete(pageUrl));
+  chain = p.catch(() => undefined);
+  inFlight.set(pageUrl, p);
+  return p;
+}
+
+function runWorker(file: string): Promise<string | undefined> {
+  return new Promise((done) => {
+    const child = spawn(config.analysisPython!, [config.analysisScript ?? SCRIPT, file], { windowsHide: true, env: { ...process.env, FFMPEG_PATH: config.ffmpegPath } });
+    let out = '';
+    const timer = setTimeout(() => child.kill(), 3 * 60_000);
+    child.stdout.setEncoding('utf8').on('data', (d: string) => (out += d));
+    child.stderr.resume();
+    child.on('error', () => done(undefined));
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      done(code === 0 ? out : undefined);
+    });
+  });
+}

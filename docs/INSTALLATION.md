@@ -127,6 +127,13 @@ L’installeur construit l’image, lance l’assistant de configuration en cons
 le conteneur, qui redémarre tout seul. Le relancer permet de changer la configuration ou de mettre à jour.
 Journal : `docker logs -f discobot` · arrêt : `docker compose stop`. Détails dans le [README](../README.md#serveur-ou-nas-docker).
 
+## Mode DJ (facultatif)
+
+Les transitions calées sur le temps, la radio qui apprend, `/soiree`, `/battle` et la séparation des voix demandent
+un Python d’analyse (≈ 2 Go). En Docker, ajouter `WITH_ANALYSIS=1` dans `.env` puis relancer `npm run up` ;
+depuis le code source, suivre [Mode DJ](../README.md#mode-dj-facultatif) dans le README. Sans lui, le bot
+fonctionne normalement, avec des enchaînements classiques.
+
 ## Depuis le code source (développeurs)
 
 Avec Node ≥ 22.12 : `npm install`, `npm run activity:install && npm run activity:build`, puis `npm run app`

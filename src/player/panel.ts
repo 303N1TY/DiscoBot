@@ -14,6 +14,7 @@ import {
   ThumbnailBuilder,
   type MessageActionRowComponentBuilder,
 } from 'discord.js';
+import { totals as battleTotals } from '../game/battle.js';
 import { getLoudness } from '../cache/db.js';
 import { activityEnabled } from '../config.js';
 import type { QueueItem } from '../types.js';
@@ -58,6 +59,8 @@ export function trackTitle(it: QueueItem, max = 80): string {
 export function qualityBadge(p: GuildPlayer): string {
   const s = p.current;
   if (!s) return '';
+  if (s.transitionUntil && p.elapsedSec() < s.transitionUntil) return '◇ **Transition** · raccord calé sur les temps, encodé une fois';
+  if (s.instrumental) return `◇ **Karaoké sans la voix** · instrumental séparé, Opus ${s.bitrateKbps} kbps`;
   if (s.decision.mode === 'copy') {
     const abr = s.item.stream?.abrKbps;
     return `◆ **Bit-perfect** · Opus${abr ? ` ${abr} kbps` : ''} transmis tel quel`;
@@ -69,8 +72,16 @@ export function qualityBadge(p: GuildPlayer): string {
 function statusLine(p: GuildPlayer): string {
   const bits: string[] = [];
   if (p.settings.loop !== 'off') bits.push(LOOP_TEXT[p.settings.loop]);
-  if (p.settings.radio !== 'off') bits.push(RADIO_TEXT[p.settings.radio]);
+  if (p.settings.radio !== 'off') {
+    bits.push(RADIO_TEXT[p.settings.radio]);
+    const gauge = p.roomGauge();
+    if (gauge) bits.push(gauge);
+  }
   if (p.settings.fair) bits.push('⚖️ File équitable');
+  if (p.battle) {
+    const t = battleTotals(p.battle);
+    bits.push(`⚔️ ${p.battle.a.name} ${t.a} – ${t.b} ${p.battle.b.name}`);
+  }
   if (p.settings.volume !== 1) bits.push(`🔊 ${Math.round(p.settings.volume * 100)} %`);
   if (p.settings.mode !== 'auto') bits.push(`Mode ${p.settings.mode}`);
   return bits.join(' · ');
@@ -188,11 +199,28 @@ export function renderPanel(p: GuildPlayer) {
     btn('player:add', '➕', ButtonStyle.Primary),
   );
   c.addActionRowComponents(row1, row2);
-  if (activityEnabled()) {
-    c.addActionRowComponents(
-      new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(btn('player:screen', '🖥️', ButtonStyle.Primary, { label: 'Ouvrir l’écran' })),
+  // Drops repérés par l'analyse : 🔥 saute au prochain, ⏪ Rewind relance le dernier (au vote).
+  const row3: Row = new ActionRowBuilder<MessageActionRowComponentBuilder>();
+  if (p.drops().length) {
+    const rv = s.rewindVotes?.size ?? 0;
+    row3.addComponents(
+      btn('player:drop', '🔥', ButtonStyle.Secondary, { label: 'Drop' }),
+      btn('player:rewind', '⏪', ButtonStyle.Secondary, { label: rv ? `Rewind ${rv}/${Math.max(1, Math.min(3, p.listeners().length))}` : 'Rewind !' }),
     );
   }
+  // Battle : vote du salon sur le choix en cours.
+  const bp = p.battlePickNow();
+  if (bp && bp.score === undefined) {
+    let up = 0;
+    let down = 0;
+    for (const v of bp.votes.values()) v > 0 ? up++ : down++;
+    row3.addComponents(
+      btn('battle:up', '🔥', ButtonStyle.Success, { label: `Validé ${up}` }),
+      btn('battle:down', '💤', ButtonStyle.Secondary, { label: `Bof ${down}` }),
+    );
+  }
+  if (activityEnabled()) row3.addComponents(btn('player:screen', '🖥️', ButtonStyle.Primary, { label: 'Ouvrir l’écran' }));
+  if (row3.components.length) c.addActionRowComponents(row3);
   if (p.queue.length) c.addActionRowComponents(queueSelect(p, 0, 'player:pick'));
 
   return { components: [c] };

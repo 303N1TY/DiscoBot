@@ -84,6 +84,12 @@ describe('buildFfmpegArgs', () => {
     expect(a[a.indexOf('-ss') + 1]).toBe('12.500');
     expect(a.indexOf('-ss')).toBeLessThan(a.indexOf('-i'));
   });
+  it('copy : seek après -i, au paquet près (pas de pré-roll joué)', () => {
+    const a = buildFfmpegArgs({ ...base, seekSec: 100, decision: { mode: 'copy', gainDb: 0, reason: '' } });
+    expect(a[a.indexOf('-ss') + 1]).toBe('100.000');
+    expect(a.indexOf('-ss')).toBeGreaterThan(a.indexOf('-i'));
+    expect(a.indexOf('-ss')).toBeLessThan(a.indexOf('-c:a'));
+  });
   it('gain positif : ajoute un limiteur', () => {
     const a = buildFfmpegArgs({ ...base, decision: { mode: 'encode', gainDb: 3, reason: '' } });
     expect(a[a.indexOf('-af') + 1]).toContain('alimiter');

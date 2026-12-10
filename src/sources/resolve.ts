@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import * as cache from '../cache/db.js';
 import type { QueueItem, SpotifyTrack, StreamInfo } from '../types.js';
-import { pickBest, type Candidate } from './matcher.js';
+import { pickBest, queryCoverage, type Candidate } from './matcher.js';
 import { apiTrack, hasApi, parseSpotifyUrl, resolveSpotify } from './spotify.js';
 import * as ytdlp from './ytdlp.js';
 import { musicUrl, searchSongs } from './ytmusic.js';
@@ -73,17 +73,29 @@ export async function resolveQuery(input: string, requestedBy: string, opts: Res
     return { items: [item({ meta: p.meta, pageUrl: p.pageUrl, stream: p.stream })], note: notes.join('\n') || undefined };
   }
 
-  // Recherche texte : YouTube Music d'abord (pistes officielles), YouTube ensuite.
-  const songs = await searchSongs(q, 1).catch(() => []);
-  const s = songs[0];
-  if (s) {
-    return {
-      items: [item({ meta: { title: s.title, artist: s.artists.join(', '), durationSec: s.durationSec }, pageUrl: musicUrl(s.videoId) })],
-    };
-  }
-  const yt = (await ytdlp.search('ytsearch', q, 1))[0];
+  // Recherche texte : YouTube Music d'abord (pistes officielles), YouTube si aucun de ses résultats ne colle à la requête.
+  const songs = await searchSongs(q, 5).catch(() => []);
+  const s = bestBy(songs, (x) => queryCoverage(q, x.title, x.artists));
+  const songItem = s && item({ meta: { title: s.it.title, artist: s.it.artists.join(', '), durationSec: s.it.durationSec }, pageUrl: musicUrl(s.it.videoId) });
+  if (songItem && s.score >= GOOD_COVERAGE) return { items: [songItem] };
+  const yts = await ytdlp.search('ytsearch', q, 5).catch(() => []);
+  const yt = bestBy(yts, (x) => queryCoverage(q, x.meta.title, x.meta.artist ? [x.meta.artist] : []));
+  if (songItem && (!yt || s.score >= yt.score)) return { items: [songItem] };
   if (!yt) throw new Error(`Aucun résultat pour « ${q} »`);
-  return { items: [item({ meta: yt.meta, pageUrl: yt.url })] };
+  return { items: [item({ meta: yt.it.meta, pageUrl: yt.it.url })] };
+}
+
+/** Part des mots de la requête à retrouver pour garder le résultat YouTube Music sans consulter YouTube. */
+const GOOD_COVERAGE = 0.75;
+
+/** Premier élément ayant le meilleur score (l'ordre de pertinence de la plateforme départage). */
+function bestBy<T>(list: T[], score: (x: T) => number): { it: T; score: number } | undefined {
+  let best: { it: T; score: number } | undefined;
+  for (const it of list) {
+    const v = score(it);
+    if (!best || v > best.score) best = { it, score: v };
+  }
+  return best;
 }
 
 const UNTITLED = 'Sans titre';

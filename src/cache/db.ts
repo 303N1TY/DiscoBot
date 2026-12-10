@@ -2,6 +2,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { config } from '../config.js';
+import type { TrackAnalysis } from '../audio/analysis.js';
 import type { Loudness, QueueItem, StreamInfo } from '../types.js';
 
 let db: DatabaseSync | undefined;
@@ -24,6 +25,12 @@ function open(): DatabaseSync {
       page_url   TEXT PRIMARY KEY,
       integrated REAL NOT NULL,
       true_peak  REAL NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS analysis (
+      page_url   TEXT PRIMARY KEY,
+      version    INTEGER NOT NULL,
+      data       TEXT NOT NULL,
       created_at INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS streams (
@@ -104,7 +111,18 @@ function open(): DatabaseSync {
       created_at INTEGER NOT NULL
     );
   `);
+  migrate(db);
   return db;
+}
+
+/** Colonnes ajoutées après coup (bases existantes). */
+function migrate(d: DatabaseSync): void {
+  const cols = new Set((d.prepare('PRAGMA table_info(plays)').all() as Array<{ name: string }>).map((c) => c.name));
+  // Radio qui apprend : qui écoutait vraiment, d'où venait le morceau, ce qui le précédait.
+  if (!cols.has('listeners')) d.exec('ALTER TABLE plays ADD COLUMN listeners TEXT');
+  if (!cols.has('source')) d.exec('ALTER TABLE plays ADD COLUMN source TEXT');
+  if (!cols.has('prev_key')) d.exec('ALTER TABLE plays ADD COLUMN prev_key TEXT');
+  d.exec('CREATE INDEX IF NOT EXISTS plays_guild_prev ON plays (guild_id, prev_key)');
 }
 
 // ---------------------------------------------------------------- playlists
@@ -185,6 +203,23 @@ export function putLoudness(pageUrl: string, l: Loudness): void {
 
 /** Marge de sécurité : une URL qui expire dans moins de 10 min est considérée périmée. */
 const STREAM_MARGIN_MS = 10 * 60 * 1000;
+
+/** Analyse musicale en cache (la version est vérifiée par l'appelant). */
+export function getAnalysis(pageUrl: string): TrackAnalysis | undefined {
+  const r = open().prepare('SELECT version, data FROM analysis WHERE page_url = ?').get(pageUrl) as { version: number; data: string } | undefined;
+  if (!r) return undefined;
+  try {
+    return { ...(JSON.parse(r.data) as TrackAnalysis), version: r.version };
+  } catch {
+    return undefined;
+  }
+}
+
+export function putAnalysis(pageUrl: string, a: TrackAnalysis): void {
+  open()
+    .prepare('INSERT OR REPLACE INTO analysis (page_url, version, data, created_at) VALUES (?, ?, ?, ?)')
+    .run(pageUrl, a.version, JSON.stringify(a), Date.now());
+}
 
 export function getStream(pageUrl: string): StreamInfo | undefined {
   const row = open()

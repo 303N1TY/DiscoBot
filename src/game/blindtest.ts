@@ -19,6 +19,8 @@ import {
   type MessageActionRowComponentBuilder,
   type SendableChannels,
 } from 'discord.js';
+import { ensureCached } from '../audio/filecache.js';
+import { separate, stemsEnabled } from '../audio/stems.js';
 import type { SavedTrack } from '../cache/db.js';
 import { addBlindtestResult, trackKey } from '../cache/store.js';
 import { activityEnabled } from '../config.js';
@@ -198,6 +200,9 @@ export class BlindTest {
   private timer?: NodeJS.Timeout;
   private editTimer?: NodeJS.Timeout;
   private readonly prepared = new Map<number, Promise<unknown>>();
+  /** Début de l'extrait et voix séparée, préparés à l'avance pour les manches a cappella. */
+  private readonly starts = new Map<number, number>();
+  private readonly vocals = new Map<number, string>();
   private phase: GamePhase = 'intro';
 
   constructor(
@@ -208,6 +213,8 @@ export class BlindTest {
     readonly rounds: number,
     private readonly clipSec: number,
     readonly hostId: string,
+    /** Manches a cappella : on n'entend que la voix (séparation de pistes). */
+    readonly acapella = false,
   ) {
     this.order = shuffled(pool).slice(0, rounds);
   }
@@ -220,6 +227,12 @@ export class BlindTest {
     return g;
   }
 
+  /** Extrait pris entre 25 % et 45 % du morceau (le refrain est souvent là), sans dépasser 75 s. */
+  private clipStart(it: QueueItem): number {
+    const dur = it.meta.durationSec ?? 180;
+    return Math.max(0, Math.min(75, dur * (0.25 + Math.random() * 0.2), dur - this.clipSec - 3));
+  }
+
   private item(t: SavedTrack): QueueItem {
     return { id: randomUUID(), requestedBy: '🎯 Blind test', meta: { ...t.meta }, pageUrl: t.pageUrl, spotify: t.spotify };
   }
@@ -228,7 +241,17 @@ export class BlindTest {
   private prepare(i: number, it: QueueItem): Promise<unknown> {
     let p = this.prepared.get(i);
     if (!p) {
-      p = prepareItem(it).catch((e: unknown) => e);
+      p = prepareItem(it)
+        .then(async (stream) => {
+          if (!this.acapella || !stemsEnabled() || !it.pageUrl) return stream;
+          const start = this.clipStart(it);
+          this.starts.set(i, start);
+          const file = await ensureCached(it.pageUrl, stream);
+          const st = file ? await separate(it.pageUrl, file, start, this.clipSec + 1) : undefined;
+          if (st) this.vocals.set(i, st.vocals);
+          return stream;
+        })
+        .catch((e: unknown) => e);
       this.prepared.set(i, p);
     }
     return p;
@@ -299,10 +322,9 @@ export class BlindTest {
     const round: Round = { index: i, track: it, choices, correct: choices.indexOf(t), startedAt: 0, answers: new Map(), done: false, peeked: new Set() };
     this.round = round;
 
-    // Extrait pris entre 25 % et 45 % du morceau (le refrain est souvent là), sans dépasser 75 s.
-    const dur = it.meta.durationSec ?? 180;
-    const start = Math.max(0, Math.min(75, dur * (0.25 + Math.random() * 0.2), dur - this.clipSec - 3));
-    await this.player.playClip(it, start);
+    const start = this.starts.get(i) ?? this.clipStart(it);
+    // A cappella : la voix seule si la séparation a abouti, sinon l'extrait normal.
+    await this.player.playClip(it, start, { inputFile: this.vocals.get(i) });
     if (this.stopped) return;
     round.startedAt = Date.now();
     this.phase = 'playing';

@@ -31,11 +31,13 @@ import { destroyAll, getPlayer } from './player/GuildPlayer.js';
 import { setClient } from './player/presence.js';
 import { inviteUrl } from './setup.js';
 import { pruneInfoCache } from './sources/ytdlp.js';
+import { pruneAudioCache } from './audio/filecache.js';
 import { startWeeklyRecap } from './stats/recap.js';
 import { esc, truncate } from './util/format.js';
 
 const { token, appId } = requireDiscord();
 pruneInfoCache();
+pruneAudioCache({ orphans: true });
 
 /** Sessions plus anciennes : on ne propose plus de les reprendre. */
 const SESSION_MAX_AGE_MS = 12 * 3600_000;
@@ -161,6 +163,7 @@ function wire(client: Client, withContent: boolean): void {
     if (!channel?.isVoiceBased()) return;
     const humans = channel.members.filter((m) => !m.user.bot).size;
     p.setAlone(humans === 0);
+    if (newState.channelId === channelId && oldState.channelId !== channelId && newState.member && !newState.member.user.bot) p.memberJoined(newState.member.id);
   });
 }
 

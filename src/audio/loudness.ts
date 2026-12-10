@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import * as cache from '../cache/db.js';
 import { config } from '../config.js';
 import { spawnDownload } from '../sources/ytdlp.js';
+import { ensureCached } from './filecache.js';
 import type { Loudness, StreamInfo } from '../types.js';
 
 const inFlight = new Map<string, Promise<Loudness | undefined>>();
@@ -29,36 +30,42 @@ export function measureLoudness(pageUrl: string, stream: StreamInfo): Promise<Lo
   const pending = inFlight.get(pageUrl);
   if (pending) return pending;
 
-  const p = new Promise<Loudness | undefined>((resolve) => {
-    const dl = spawnDownload(stream);
+  const p = ensureCached(pageUrl, stream).then((file) => measureFrom(pageUrl, stream, file));
+  inFlight.set(pageUrl, p.finally(() => inFlight.delete(pageUrl)));
+  return p;
+}
+
+/** Lance la mesure depuis le fichier en cache, sinon depuis un téléchargement yt-dlp dédié. */
+function measureFrom(pageUrl: string, stream: StreamInfo, file: string | undefined): Promise<Loudness | undefined> {
+  return new Promise<Loudness | undefined>((resolve) => {
+    const dl = file ? undefined : spawnDownload(stream);
     const ff = spawn(
       config.ffmpegPath,
-      ['-hide_banner', '-loglevel', 'info', '-i', 'pipe:0', '-vn', '-map', '0:a:0', '-af', 'loudnorm=print_format=json', '-f', 'null', '-'],
+      ['-hide_banner', '-loglevel', 'info', ...(file ? ['-nostdin'] : []), '-i', file ?? 'pipe:0', '-vn', '-map', '0:a:0', '-af', 'loudnorm=print_format=json', '-f', 'null', '-'],
       { windowsHide: true },
     );
-    dl.stdout.on('error', () => {});
-    ff.stdin.on('error', () => {});
-    dl.stdout.pipe(ff.stdin);
+    if (dl) {
+      dl.stdout.on('error', () => {});
+      ff.stdin.on('error', () => {});
+      dl.stdout.pipe(ff.stdin);
+      dl.on('error', () => ff.kill());
+    }
     let err = '';
     ff.stderr.setEncoding('utf8').on('data', (d: string) => {
       err += d;
       if (err.length > 64_000) err = err.slice(-16_000);
     });
     const timer = setTimeout(() => {
-      dl.kill();
+      dl?.kill();
       ff.kill();
     }, 5 * 60_000);
-    dl.on('error', () => ff.kill());
     ff.on('error', () => resolve(undefined));
     ff.on('close', () => {
       clearTimeout(timer);
-      if (dl.exitCode === null) dl.kill();
+      if (dl && dl.exitCode === null) dl.kill();
       const l = parseLoudnormOutput(err);
       if (l) cache.putLoudness(pageUrl, l);
       resolve(l);
     });
-  }).finally(() => inFlight.delete(pageUrl));
-
-  inFlight.set(pageUrl, p);
-  return p;
+  });
 }

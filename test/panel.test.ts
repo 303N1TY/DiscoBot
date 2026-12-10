@@ -37,6 +37,9 @@ function fakePlayer(opts: { playing: boolean; queue: number; karaoke?: 'ok' | 'n
     activity: { text: '⏭️ Léa a passé « X »', at: Date.now() },
     skipVotes: new Set(['u2']),
     listeners: () => [{ id: 'u1' }, { id: 'u2' }, { id: 'u3' }],
+    roomGauge: () => '🔥 ▰▰▰▰▱ chaud',
+    drops: () => [30, 62],
+    battlePickNow: () => undefined,
     karaokeLines: () =>
       opts.karaoke === 'ok' ? { state: 'ok', prev: 'ligne d’avant', cur: 'ligne *chantée*', next: undefined } : { state: opts.karaoke ?? 'off' },
     elapsedSec: () => 42,

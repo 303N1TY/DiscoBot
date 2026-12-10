@@ -4,6 +4,7 @@
  */
 import { skipFor } from '../commands/music.js';
 import type { GuildPlayer, RadioMode } from './GuildPlayer.js';
+import { fmtTime } from '../util/format.js';
 import { LOOP_TEXT, RADIO_TEXT } from './panel.js';
 
 export interface Actor {
@@ -21,6 +22,8 @@ export type PlayerAction =
   | { type: 'loop' }
   | { type: 'radio'; mode?: RadioMode }
   | { type: 'karaoke' }
+  | { type: 'drop' }
+  | { type: 'rewind' }
   | { type: 'fair' }
   | { type: 'seek'; sec: number }
   | { type: 'move'; id: string; to: number }
@@ -77,6 +80,19 @@ export async function runAction(p: GuildPlayer, who: Actor, a: PlayerAction): Pr
       const on = !p.settings.karaoke;
       p.setKaraoke(on);
       p.note(`🎤 ${n} a ${on ? 'lancé' : 'coupé'} le karaoké`);
+      return {};
+    }
+    case 'drop': {
+      const t = await p.jumpToDrop();
+      if (t === undefined) return { reply: 'Pas de drop repéré plus loin dans ce morceau.' };
+      p.note(`🔥 ${n} a sauté au drop (${fmtTime(t)})`);
+      return {};
+    }
+    case 'rewind': {
+      const r = await p.voteRewind(who.id);
+      if (r.at === undefined) return { reply: 'Pas encore de drop à relancer dans ce morceau.' };
+      if (r.done) p.note(`⏪ Rewind ! Le salon relance le drop (${fmtTime(r.at)})`);
+      else return { reply: `⏪ Vote enregistré : ${r.votes}/${r.needed} pour relancer le drop.` };
       return {};
     }
     case 'fair':

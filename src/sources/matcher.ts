@@ -180,3 +180,29 @@ export function pickBest(target: MatchTarget, candidates: Candidate[]): Scored |
   const best = scored[0];
   return best && best.score >= ACCEPT_THRESHOLD ? best : undefined;
 }
+
+/** Distance d'édition (Levenshtein), bornée à `max + 1` pour rester rapide. */
+function editDistance(a: string, b: string, max: number): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[b.length]!;
+}
+
+/**
+ * Part (0..1) des mots d'une recherche texte retrouvés dans le titre ou les artistes d'un résultat.
+ * Tolère une faute de frappe sur les mots de 5 lettres ou plus (« colombine » → « columbine »).
+ */
+export function queryCoverage(query: string, title: string, artists: string[]): number {
+  const q = tokens(normalizeTitle(query));
+  if (!q.length) return 0;
+  const words = tokens(`${normalizeTitle(title)} ${artists.map(normalizeArtist).join(' ')}`);
+  const hit = (w: string) => words.some((c) => c === w || (w.length >= 5 && editDistance(w, c, 1) <= 1));
+  return q.filter(hit).length / q.length;
+}

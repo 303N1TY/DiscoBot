@@ -1,0 +1,4 @@
+beat_this @ git+https://github.com/CPJKU/beat_this.git
+librosa>=0.10
+soxr
+demucs>=4.1
