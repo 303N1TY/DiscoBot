@@ -72,13 +72,13 @@ export function qualityBadge(p: GuildPlayer): string {
 }
 
 /** Ligne « mode DJ » du panneau : tempo/tonalité du morceau et ce qui se passera à l'enchaînement. Vide si le DJ est inactif. */
-export function djLine(info: { enabled: boolean; transitions: boolean; cur?: TrackAnalysis; next?: TrackAnalysis; hasNext: boolean }): string {
+export function djLine(info: { enabled: boolean; transitions: boolean; cur?: TrackAnalysis; next?: TrackAnalysis; hasNext: boolean; failed?: boolean }): string {
   if (!info.enabled) return '';
   const tag = (a: TrackAnalysis) => {
     const k = a.key ? ` · ${camelot(a.key).num}${camelot(a.key).letter}` : '';
     return `${Math.round(a.bpm)} BPM${k}`;
   };
-  if (!info.cur) return '🎧 DJ · analyse du morceau en cours…';
+  if (!info.cur) return info.failed ? '🎧 DJ · analyse impossible pour ce morceau (enchaînement classique)' : '🎧 DJ · analyse du morceau en cours…';
   const bits = [`🎧 DJ · ${tag(info.cur)}`];
   if (!info.hasNext) return bits.join('');
   if (!info.transitions) bits.push('transitions coupées');

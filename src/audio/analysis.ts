@@ -10,7 +10,7 @@ import { config } from '../config.js';
 import { findDrops, introEnd, outroStart, trackEnergy } from './structure.js';
 
 /** À incrémenter si le calcul change : les anciennes analyses sont alors refaites. */
-export const ANALYSIS_VERSION = 2;
+export const ANALYSIS_VERSION = 3;
 
 export interface RawAnalysis {
   beats: number[];
@@ -174,7 +174,14 @@ export function getAnalysis(pageUrl: string): TrackAnalysis | undefined {
 // Une analyse à la fois : ~10 s de CPU sur 4 threads, inutile d'en lancer plusieurs.
 let chain: Promise<unknown> = Promise.resolve();
 const inFlight = new Map<string, Promise<TrackAnalysis | undefined>>();
+/** Morceaux dont l'analyse a échoué (depuis le démarrage) : le panneau le dit au lieu d'attendre indéfiniment. */
+const failed = new Set<string>();
 const SCRIPT = resolve('analysis/analyze.py');
+
+/** L'analyse de ce morceau a échoué (voir le journal `[dj]`). */
+export function analysisFailed(pageUrl: string): boolean {
+  return failed.has(pageUrl);
+}
 
 /** Analyse un fichier du cache audio en arrière-plan ; résultat mis en cache. */
 export function analyzeTrack(pageUrl: string, file: string): Promise<TrackAnalysis | undefined> {
@@ -187,7 +194,9 @@ export function analyzeTrack(pageUrl: string, file: string): Promise<TrackAnalys
     .then((out) => {
       const raw = out ? parseAnalyzerOutput(out) : undefined;
       const a = raw ? buildAnalysis(raw) : undefined;
+      if (!a) failed.add(pageUrl);
       if (a) {
+        failed.delete(pageUrl);
         cache.putAnalysis(pageUrl, a);
         console.log(`[dj] analysé : ${pageUrl} → ${a.bpm} BPM${a.key ? ` ${camelot(a.key).num}${camelot(a.key).letter}` : ''}`);
       } else if (out) console.warn(`[dj] sortie d'analyse illisible pour ${pageUrl}`);

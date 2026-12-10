@@ -14,7 +14,7 @@ import { MessageFlags, type GuildMember, type Message, type SendableChannels, ty
 import * as cache from '../cache/db.js';
 import * as store from '../cache/store.js';
 import { config, type QualityMode } from '../config.js';
-import { analysisEnabled, getAnalysis, keyCompatibility, type TrackAnalysis, tempoGap } from '../audio/analysis.js';
+import { analysisEnabled, analysisFailed, getAnalysis, keyCompatibility, type TrackAnalysis, tempoGap } from '../audio/analysis.js';
 import { cachedFile, ensureCached } from '../audio/filecache.js';
 import { cachedStems, separate, stemsEnabled } from '../audio/stems.js';
 import { lastDrop, nextDrop } from '../audio/structure.js';
@@ -205,11 +205,12 @@ export class GuildPlayer {
   }
 
   /** État du mode DJ pour le panneau : analyses du morceau courant et du suivant. */
-  djInfo(): { enabled: boolean; transitions: boolean; cur?: TrackAnalysis; next?: TrackAnalysis; hasNext: boolean } {
+  djInfo(): { enabled: boolean; transitions: boolean; cur?: TrackAnalysis; next?: TrackAnalysis; hasNext: boolean; failed?: boolean } {
     const cur = this.current?.item.pageUrl ? getAnalysis(this.current.item.pageUrl) : undefined;
     const nextItem = this.queue[0];
     const next = nextItem?.pageUrl ? getAnalysis(nextItem.pageUrl) : undefined;
-    return { enabled: analysisEnabled(), transitions: store.guildSettings(this.guildId).transitions, cur, next, hasNext: Boolean(nextItem) };
+    const failed = Boolean(this.current?.item.pageUrl && analysisFailed(this.current.item.pageUrl));
+    return { enabled: analysisEnabled(), transitions: store.guildSettings(this.guildId).transitions, cur, next, hasNext: Boolean(nextItem), failed };
   }
 
   /** Jauge d'ambiance (casques ouverts, skips et réactions des 30 dernières minutes). */

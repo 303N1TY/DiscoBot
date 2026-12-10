@@ -102,6 +102,9 @@ describe('djLine', () => {
   it('signale une analyse en cours', () => {
     expect(djLine({ enabled: true, transitions: true, hasNext: true })).toContain('analyse du morceau en cours');
   });
+  it('dit quand l’analyse a échoué au lieu d’attendre indéfiniment', () => {
+    expect(djLine({ enabled: true, transitions: true, hasNext: true, failed: true })).toContain('analyse impossible');
+  });
   it('annonce une transition quand les tempos s’accordent', () => {
     const l = djLine({ enabled: true, transitions: true, cur: a(116), next: a(122), hasNext: true });
     expect(l).toContain('116 BPM');

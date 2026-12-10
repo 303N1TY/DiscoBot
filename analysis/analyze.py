@@ -38,7 +38,8 @@ def main() -> None:
     a2b = Audio2Beats(checkpoint_path="final0", device="cpu", dbn=False)
     beats, downbeats = a2b(y, sr)
 
-    chroma = librosa.feature.chroma_cqt(y=y, sr=sr)
+    # tuning=0 : pas d’estimation d’accordage (piptrack + numba, inutile pour la tonalité et qui plante sur certaines versions).
+    chroma = librosa.feature.chroma_cqt(y=y, sr=sr, tuning=0.0)
     mean = chroma.mean(axis=1)
 
     # Énergie par mesure : sert à trouver refrains, drops, intros et outros (côté TypeScript).
