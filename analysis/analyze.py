@@ -17,6 +17,9 @@ def main() -> None:
         print("usage: analyze.py <fichier>", file=sys.stderr)
         sys.exit(2)
     path = sys.argv[1]
+    # Les bibliothèques écrivent parfois sur stdout (« Downloading: … » au premier lancement) :
+    # tout part sur stderr, seul le JSON final reste sur stdout.
+    real_stdout, sys.stdout = sys.stdout, sys.stderr
 
     import librosa
     import numpy as np
@@ -52,7 +55,7 @@ def main() -> None:
         "duration": round(float(len(y) / sr), 3),
         "bar_energy": bar_energy,
     }
-    sys.stdout.write(json.dumps(out))
+    real_stdout.write(json.dumps(out))
 
 
 if __name__ == "__main__":

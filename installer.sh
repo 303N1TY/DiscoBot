@@ -19,6 +19,14 @@ confirm() { # confirm "question" o|n
   [ -z "$a" ] && a=$2
   case "$a" in o|oui|y|yes) return 0 ;; *) return 1 ;; esac
 }
+set_env() { # set_env CLÉ valeur : remplace ou ajoute la ligne dans .env
+  touch .env
+  if grep -q "^[[:space:]]*$1[[:space:]]*=" .env; then
+    sed "s|^[[:space:]]*$1[[:space:]]*=.*|$1=$2|" .env > .env.tmp && mv .env.tmp .env
+  else
+    printf '%s=%s\n' "$1" "$2" >> .env
+  fi
+}
 env_value() { # valeur d'une clé du .env (vide si absente)
   [ -f .env ] || return 0
   sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" .env | head -n 1 | tr -d "\"'\r"
@@ -59,6 +67,11 @@ ok 'Docker est prêt.'
 
 # --- 2. Image ------------------------------------------------------------------------------------
 title '2/4 Préparation du bot (5 à 10 minutes la première fois)'
+if [ -z "$(env_value WITH_ANALYSIS)" ]; then
+  info 'Mode DJ : transitions calées sur le temps, radio qui apprend, /soiree, /battle, karaoké sans la voix.'
+  info "Il ajoute environ 2 Go et 5 minutes à la préparation. Sans lui, le bot marche normalement."
+  if confirm 'Activer le mode DJ ?' o; then set_env WITH_ANALYSIS 1; else set_env WITH_ANALYSIS 0; fi
+fi
 docker compose build discobot || die 'La préparation a échoué (voir les messages ci-dessus). Vérifie la connexion Internet et réessaie.'
 ok 'Bot prêt.'
 

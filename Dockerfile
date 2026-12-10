@@ -20,14 +20,14 @@ RUN apt-get update \
  && /opt/ytdlp/bin/pip install --no-cache-dir "yt-dlp[default]" \
  && chown -R node:node /opt/ytdlp
 
-# Analyse tempo/tonalité (mode DJ), facultative : ~800 Mo de plus (torch CPU).
-# docker compose build --build-arg WITH_ANALYSIS=1
+# Analyse tempo/tonalité (mode DJ), facultative : ~2 Go de plus (torch CPU).
+# WITH_ANALYSIS=1 dans .env (lu par docker-compose.yml), ou --build-arg WITH_ANALYSIS=1
 ARG WITH_ANALYSIS=0
 COPY analysis/requirements.txt /tmp/analysis-requirements.txt
 RUN if [ "$WITH_ANALYSIS" = "1" ]; then \
       apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/* \
       && python3 -m venv /opt/analysis \
-      && /opt/analysis/bin/pip install --no-cache-dir torch torchaudio --index-url https://download.pytorch.org/whl/cpu \
+      && /opt/analysis/bin/pip install --no-cache-dir torch torchaudio --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple \
       && /opt/analysis/bin/pip install --no-cache-dir -r /tmp/analysis-requirements.txt; \
     fi
 

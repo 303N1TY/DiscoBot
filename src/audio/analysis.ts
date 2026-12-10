@@ -54,7 +54,9 @@ const isNumArray = (v: unknown): v is number[] => Array.isArray(v) && v.every((x
 /** Lit la ligne JSON du worker ; undefined si elle est incomplète ou invalide. */
 export function parseAnalyzerOutput(stdout: string): RawAnalysis | undefined {
   try {
-    const j = JSON.parse(stdout.trim()) as Partial<RawAnalysis> & { bar_energy?: unknown };
+    // Dernière ligne seulement : un message de bibliothèque peut précéder le JSON.
+    const last = stdout.trim().split('\n').at(-1) ?? '';
+    const j = JSON.parse(last) as Partial<RawAnalysis> & { bar_energy?: unknown };
     if (!isNumArray(j.beats) || !isNumArray(j.downbeats) || !isNumArray(j.chroma) || j.chroma.length !== 12) return undefined;
     if (typeof j.duration !== 'number') return undefined;
     const barEnergy = isNumArray(j.bar_energy) ? j.bar_energy : undefined;

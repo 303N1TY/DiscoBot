@@ -17,6 +17,9 @@ def main() -> None:
         print("usage: stems.py <fichier> <début> <durée> <dossier>", file=sys.stderr)
         sys.exit(2)
     path, start, dur, out = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]), sys.argv[4]
+    # Les bibliothèques écrivent parfois sur stdout (« Downloading: … » au premier lancement) :
+    # tout part sur stderr, seul le JSON final reste sur stdout.
+    real_stdout, sys.stdout = sys.stdout, sys.stderr
 
     import numpy as np
     import torch
@@ -50,7 +53,7 @@ def main() -> None:
             check=True,
         )
         result[name] = dest
-    sys.stdout.write(json.dumps(result))
+    real_stdout.write(json.dumps(result))
 
 
 if __name__ == "__main__":

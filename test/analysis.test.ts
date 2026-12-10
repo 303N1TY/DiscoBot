@@ -11,6 +11,11 @@ describe('analyse : sortie du worker', () => {
     expect(r?.duration).toBe(200);
   });
 
+  it('ignore un message de bibliothèque avant le JSON (premier téléchargement du modèle)', () => {
+    const json = JSON.stringify({ beats: [1, 2], downbeats: [1], chroma: C_MAJOR_CHROMA, duration: 200 });
+    expect(parseAnalyzerOutput(`Downloading: "https://…/final0.ckpt" to /data/models\n${json}\n`)?.duration).toBe(200);
+  });
+
   it('refuse une sortie incomplète ou illisible', () => {
     expect(parseAnalyzerOutput('pas du json')).toBeUndefined();
     expect(parseAnalyzerOutput(JSON.stringify({ beats: [1], downbeats: [], chroma: [1, 2], duration: 1 }))).toBeUndefined();
