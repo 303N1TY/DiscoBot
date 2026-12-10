@@ -13,6 +13,7 @@ import {
   type Message,
   type MessageActionRowComponentBuilder,
 } from 'discord.js';
+import { startActivityServer } from './activity/server.js';
 import { allGuildSettings, guildSettings, listSessions } from './cache/store.js';
 import {
   commandBody,
@@ -102,6 +103,8 @@ async function onRequestMessage(m: Message): Promise<void> {
   }
 }
 
+let activityServerStarted = false;
+
 function wire(client: Client, withContent: boolean): void {
   client.once(Events.ClientReady, async (c) => {
     console.log(`Connecté en tant que ${c.user.tag} sur ${c.guilds.cache.size} serveur(s)${withContent ? ' · salon de requêtes actif' : ''}`);
@@ -109,6 +112,10 @@ function wire(client: Client, withContent: boolean): void {
       console.log(`Invite-moi : https://discord.com/oauth2/authorize?client_id=${appId}&scope=bot%20applications.commands&permissions=281474979925056`);
     }
     setClient(c);
+    if (!activityServerStarted) {
+      activityServerStarted = true;
+      startActivityServer(c);
+    }
     for (const g of c.guilds.cache.values()) await registerCommands(c, g);
     if (process.env.DEBUG_VOICE) console.log(generateDependencyReport());
     await offerSessions(c);

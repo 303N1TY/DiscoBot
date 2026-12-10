@@ -9,12 +9,16 @@
   },
   "scripts": {
     "dev": "tsx watch src/index.ts",
+    "activity:install": "npm --prefix activity ci",
+    "activity:dev": "npm --prefix activity run dev",
+    "activity:build": "npm --prefix activity run build",
     "start": "tsx src/index.ts",
     "deploy": "tsx scripts/deploy-commands.ts",
     "smoke": "tsx scripts/smoke.ts",
     "bench": "tsx tools/bench.ts",
     "match": "tsx scripts/try-match.ts",
     "up": "docker compose up -d --build",
+    "up:activity": "docker compose --profile activity up -d --build",
     "logs": "docker logs -f --tail 50 discobot",
     "down": "docker compose stop",
     "typecheck": "tsc --noEmit",
@@ -30,11 +34,13 @@
     "discord.js": "^14.28.1",
     "dotenv": "^18.0.10",
     "tsx": "^4.23.15",
+    "ws": "^8.23.2",
     "youtubei.js": "^18.3.0"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
     "@types/node": "^26.6.11",
+    "@types/ws": "^8.18.2",
     "@vitest/coverage-v8": "^5.1.2",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
