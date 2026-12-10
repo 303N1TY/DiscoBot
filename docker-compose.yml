@@ -21,11 +21,13 @@ services:
   funnel:
     image: tailscale/tailscale:latest
     container_name: discobot-funnel
-    hostname: discobot
     profiles: [activity]
     restart: unless-stopped
     environment:
       TS_AUTHKEY: ${TS_AUTHKEY:-}
+      # Nom sur le tailnet. Surtout pas « hostname: discobot » : le conteneur se résoudrait
+      # lui-même au lieu du bot et le proxy vers http://discobot:8787 serait refusé.
+      TS_HOSTNAME: discobot
       TS_STATE_DIR: /var/lib/tailscale
       TS_SERVE_CONFIG: /config/serve.json
       TS_USERSPACE: "true"
