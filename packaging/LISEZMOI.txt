@@ -1,0 +1,41 @@
+﻿DiscoBot - bot musical pour Discord
+====================================
+
+DEMARRER
+--------
+  Windows : double-clique sur « DiscoBot.cmd ».
+            Si Windows affiche « Windows a protégé votre ordinateur » :
+            « Informations complémentaires » puis « Exécuter quand même ».
+  macOS   : clic droit sur « DiscoBot.command » > « Ouvrir » > « Ouvrir »
+            (seulement la première fois : l'application n'est pas signée par Apple).
+  Linux   : lance « discobot.sh » (double-clic > Exécuter, ou ./discobot.sh dans un terminal).
+
+DiscoBot s'ouvre dans ton navigateur et te guide pas à pas : outils à installer,
+création de ton bot Discord, invitation sur ton serveur, options.
+Une petite fenêtre reste ouverte pendant que le bot tourne : tu peux la réduire,
+mais la fermer arrête le bot.
+
+Pour rouvrir l'interface plus tard : relance simplement DiscoBot.
+
+METTRE A JOUR
+-------------
+Télécharge la nouvelle version, extrais-la où tu veux et lance-la.
+Ta configuration, tes favoris et tes playlists sont gardés à part :
+  Windows : %APPDATA%\DiscoBot
+  macOS   : ~/Library/Application Support/DiscoBot
+  Linux   : ~/.local/share/discobot
+Tu peux ensuite supprimer l'ancien dossier.
+
+DESINSTALLER
+------------
+Dans DiscoBot : décoche « Lancer DiscoBot à l'ouverture de session », puis « Quitter DiscoBot ».
+Supprime ce dossier, et le dossier de données ci-dessus si tu veux tout effacer.
+
+IMPORTANT
+---------
+Tu fais tourner TON PROPRE bot avec TES PROPRES comptes : l'auteur n'héberge rien
+et ne reçoit aucune donnée. DiscoBot est fourni « tel quel », sans garantie (licence MIT,
+voir LICENSE.txt). Tu es responsable de ton usage (conditions de Discord, YouTube,
+SoundCloud, Spotify et droits d'auteur) : à réserver à un usage privé.
+
+Aide : https://github.com/303N1TY/DiscoBot/blob/main/docs/INSTALLATION.md

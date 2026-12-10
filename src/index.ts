@@ -29,6 +29,7 @@ import { requireDiscord } from './config.js';
 import { setMessageContentEnabled } from './intents.js';
 import { destroyAll, getPlayer } from './player/GuildPlayer.js';
 import { setClient } from './player/presence.js';
+import { inviteUrl } from './setup.js';
 import { pruneInfoCache } from './sources/ytdlp.js';
 import { startWeeklyRecap } from './stats/recap.js';
 import { esc, truncate } from './util/format.js';
@@ -109,7 +110,7 @@ function wire(client: Client, withContent: boolean): void {
   client.once(Events.ClientReady, async (c) => {
     console.log(`Connecté en tant que ${c.user.tag} sur ${c.guilds.cache.size} serveur(s)${withContent ? ' · salon de requêtes actif' : ''}`);
     if (c.guilds.cache.size === 0) {
-      console.log(`Invite-moi : https://discord.com/oauth2/authorize?client_id=${appId}&scope=bot%20applications.commands&permissions=281474979925056`);
+      console.log(`Invite-moi : ${inviteUrl(appId)}`);
     }
     setClient(c);
     if (!activityServerStarted) {
@@ -197,4 +198,8 @@ function shutdown() {
 }
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
+// Lancé par l'application DiscoBot (src/manager) : arrêt propre demandé par message, Windows n'ayant pas de SIGTERM.
+process.on('message', (m) => m === 'shutdown' && shutdown());
+// Si l'application se ferme brutalement, le canal se coupe : on s'arrête aussi (sinon deux bots au relancement).
+process.on('disconnect', shutdown);
 process.on('unhandledRejection', (e) => console.error('[unhandledRejection]', e));

@@ -5,6 +5,17 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versions : 
 ## [Non publié]
 
 ### Ajouté
+- Application DiscoBot pour les débutants (`npm run app`, `src/manager/`) : interface web locale avec assistant de premier
+  lancement (conditions, installation automatique de ffmpeg/yt-dlp/Deno avec sommes de contrôle, création du bot guidée,
+  invitation détectée automatiquement, Spotify) puis tableau de bord (état, démarrer/arrêter, serveurs, réglages, journal,
+  lancement à l'ouverture de session, publication de l'écran du salon via Tailscale). Sans Docker ni Node à installer.
+- Paquets prêts à l'emploi avec Node embarqué (Windows, macOS Intel/Apple, Linux x64/ARM) publiés sur GitHub Releases
+  à chaque tag `v*` (`scripts/package.ts`, workflow `release.yml`).
+- Licence MIT et section « Licence et responsabilité » (chacun héberge sa propre instance, usage privé).
+- Installation guidée pour les débutants : `installer.cmd` (Windows) / `installer.sh` (macOS, Linux) vérifient Docker,
+  construisent le bot, lancent un assistant de configuration (`npm run setup` ou `docker compose run --rm setup`)
+  qui vérifie le token, aide à inviter le bot et valide les clés Spotify / Activity, puis démarrent le bot.
+  Guide pas à pas : `docs/INSTALLATION.md`.
 - Écran du salon (Activity Discord) servi par le bot et exposé via Tailscale Funnel.
 - Actions du lecteur partagées entre le panneau et l'Activity (`src/player/actions.ts`).
 - Outillage : Biome (lint), couverture Vitest, CI GitHub Actions (bot, Activity, Docker), `CLAUDE.md`, `CONTRIBUTING.md`.

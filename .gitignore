@@ -10,3 +10,5 @@ cookies*.txt
 --Frag*
 *.part
 coverage/
+.env.bak
+release/

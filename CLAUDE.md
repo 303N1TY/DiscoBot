@@ -18,6 +18,8 @@ exécuté directement par `tsx` (pas d'étape de build pour le bot). Code, comme
 | `npm run typecheck` | `tsc --noEmit` (strict, `noUncheckedIndexedAccess`) |
 | `npm run lint` / `lint:fix` | Biome (lint seulement, le formateur est désactivé) |
 | `npm run dev` | bot en mode watch (nécessite `.env`) |
+| `npm run app` | application avec interface (données dans `DISCOBOT_HOME` si défini, sinon dossier utilisateur) |
+| `npm run setup` | assistant interactif qui écrit `.env` (aussi : `docker compose run --rm setup`) |
 | `npm run activity:build` | front de l'Activity (Vite + Preact, dossier `activity/`) |
 
 Ne pas lancer `npm start`/`npm run dev` si le conteneur Docker tourne : deux instances avec le même token répondent en double.
@@ -32,6 +34,10 @@ Ne pas lancer `npm start`/`npm run dev` si le conteneur Docker tourne : deux ins
 ## Architecture (`src/`)
 
 - `index.ts` — démarrage du client Discord, enregistrement des commandes, routage des interactions.
+- `manager/` — application pour débutants (`npm run app`) : `main.ts` (point d'entrée, instance unique), `server.ts` (HTTP local
+  127.0.0.1 + clé de session + contrôle Host/Origin), `app.ts` (configuration, actions), `tools.ts` (téléchargement ffmpeg/yt-dlp/Deno),
+  `bot.ts` (processus du bot, arrêt par IPC), `platform.ts` / `zip.ts` (pur), `ui/` (HTML/JS sans build, CSP stricte : pas de style ni script inline).
+- `setup.ts` — logique pure de l'assistant d'installation (`scripts/setup.ts`) : rendu du `.env`, contrôle des saisies, lien d'invitation.
 - `config.ts` — lecture et validation de `.env` (lu **à l'import** : dans les tests, `vi.stubEnv` + `vi.resetModules`).
 - `audio/` — `pipeline.ts` décide *copy* (Opus natif) vs *encode* et construit les arguments ffmpeg ; `loudness.ts` (EBU R128) ; `stream.ts` ;
   `waveform.ts` (forme d'onde pour l'écran, passe séparée qui ne touche pas au son joué).
@@ -46,7 +52,9 @@ Ne pas lancer `npm start`/`npm run dev` si le conteneur Docker tourne : deux ins
 - `game/blindtest.ts` (boutons Discord **et** écran passent par `submit()` ; `view()` donne l'état vu par une personne),
   `stats/recap.ts` (bilan hebdo), `stats/room.ts` (profil du salon), `util/`.
 
-Hors `src/` : `scripts/` (déploiement des commandes, smoke test vocal, diagnostic), `tools/bench.ts` (mesures audio),
+Hors `src/` : `packaging/` (lanceurs des paquets) + `scripts/package.ts` + `.github/workflows/release.yml` (paquets avec Node embarqué) ;
+`installer.cmd` / `installer.sh` → `scripts/install.ps1` (installation guidée via Docker, voir `docs/INSTALLATION.md`) ;
+`scripts/` (assistant `setup.ts`, déploiement des commandes, smoke test vocal, diagnostic), `tools/bench.ts` (mesures audio),
 `activity/` (front Vite + Preact, projet npm séparé ; `?mock` pour le développer sans Discord), `test/`, `tailscale/` (exposition HTTPS de l'Activity).
 
 ## Conventions
