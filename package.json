@@ -2,6 +2,7 @@
   "name": "discobot",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "Bot musical Discord (YouTube, SoundCloud, Spotify) axé qualité audio",
   "type": "module",
   "engines": {
@@ -13,6 +14,8 @@
     "activity:dev": "npm --prefix activity run dev",
     "activity:build": "npm --prefix activity run build",
     "start": "tsx src/index.ts",
+    "app": "node --disable-warning=ExperimentalWarning --import tsx src/manager/main.ts",
+    "setup": "tsx scripts/setup.ts",
     "deploy": "tsx scripts/deploy-commands.ts",
     "smoke": "tsx scripts/smoke.ts",
     "bench": "tsx tools/bench.ts",

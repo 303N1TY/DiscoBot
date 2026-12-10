@@ -4,7 +4,10 @@ services:
     image: discobot:latest
     container_name: discobot
     restart: unless-stopped
-    env_file: .env
+    # Facultatif pour que « docker compose build » marche avant la première configuration
+    env_file:
+      - path: .env
+        required: false
     environment:
       DATA_DIR: /data
       # Heure locale : bilan du lundi à 10 h, heures de pointe dans /bilan
@@ -15,6 +18,20 @@ services:
       - discobot-data:/data
       # Cookies optionnels (YouTube/SoundCloud) : décommenter et pointer SOUNDCLOUD_COOKIES/YOUTUBE_COOKIES vers /cookies/...
       # - ./cookies:/cookies:ro
+
+  # Assistant d'installation (scripts/setup.ts) : écrit le .env du dossier courant, sans Node sur la machine.
+  # Lancé par installer.cmd / installer.sh, ou à la main : docker compose run --rm setup
+  setup:
+    image: discobot:latest
+    pull_policy: never
+    profiles: [setup]
+    # Sous Linux, installer.sh passe l'utilisateur courant pour que le .env lui appartienne.
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    entrypoint: [./node_modules/.bin/tsx, scripts/setup.ts, --env, /host/.env, --template, /host/.env.example]
+    volumes:
+      - ./:/host
+    stdin_open: true
+    tty: true
 
   # Écran du salon (Activity Discord) : expose le port 8787 du bot en HTTPS public, gratuitement,
   # via Tailscale Funnel (https://discobot.<tailnet>.ts.net). Lancer avec « npm run up:activity ».

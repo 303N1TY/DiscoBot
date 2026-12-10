@@ -31,3 +31,10 @@ la transmission directe doit rester à paquets identiques (erreur résiduelle �
 ## Mettre à jour le CHANGELOG
 
 Ajouter une ligne dans la section « Non publié » de `CHANGELOG.md` pour tout changement visible.
+
+## Publier une version
+
+1. Mettre à jour `version` dans `package.json` et déplacer « Non publié » du `CHANGELOG.md` sous le numéro de version.
+2. `git tag vX.Y.Z && git push origin vX.Y.Z` : le workflow `release.yml` fabrique les paquets (Node embarqué) pour chaque
+   système, vérifie qu'ils démarrent et les publie sur GitHub Releases.
+3. Tester localement un paquet : `npm run activity:build && npx tsx scripts/package.ts` (résultat dans `release/`).
