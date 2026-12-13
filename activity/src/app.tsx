@@ -4,9 +4,9 @@ import { Icon } from './icons';
 import { Floats, Markers, ReactionBar, useReplay } from './reactions';
 import { Room } from './room';
 import { Visualizer, WaveBar } from './visual';
-import { act, fmt, hex, report, toastSet } from './ui';
-import { api, getLatency, positionNow, setLatency, useApp, useFrame, type AppState } from './store';
-import type { LyricsView, PlayerView, SearchItem, TrackView } from './types';
+import { act, fmt, hex, report, toast, toastSet } from './ui';
+import { api, getLatency, getState, positionNow, setLatency, useApp, useFrame, type AppState } from './store';
+import type { LyricsView, PlayerAction, PlayerView, SearchItem, TrackView } from './types';
 
 function useWide(): boolean {
   const q = '(min-width: 860px)';
@@ -67,12 +67,16 @@ function Main({ s }: { s: AppState }) {
   const [settings, setSettings] = useState(false);
   const p = s.player;
   const left: Tab = tab === 'queue' && wide ? 'player' : tab;
+  useShortcuts(!s.game && !settings, setTab);
 
   return (
     <div class="main">
       <header class="top">
         <div class="where">
-          <span class="dot" />
+          <span class="plate">
+            Discobot <small>DB-1</small>
+          </span>
+          <span class="dot" title="Connecté" />
           <span class="guild">{s.guild?.name}</span>
         </div>
         <nav class="tabs" style={s.game ? { visibility: 'hidden' } : undefined}>
@@ -135,6 +139,82 @@ function Main({ s }: { s: AppState }) {
       {settings && <Settings onClose={() => setSettings(false)} />}
     </div>
   );
+}
+
+/** Raccourcis clavier, affichés dans les réglages. */
+const SHORTCUTS: [string, string][] = [
+  ['Espace', 'Lecture / pause'],
+  ['← / →', 'Reculer / avancer de 10 s'],
+  ['N', 'Morceau suivant'],
+  ['P', 'Morceau précédent'],
+  ['L', 'Ajouter / retirer des favoris'],
+  ['/', 'Chercher un morceau'],
+  ['1 à 4', 'Lecteur, paroles, visu, salon'],
+];
+
+/** L'action d'une touche, ou undefined si la touche ne fait rien. */
+function shortcutFor(key: string): PlayerAction | 'fav' | 'search' | Tab | { seekBy: number } | undefined {
+  switch (key) {
+    case ' ':
+      return { type: 'toggle' };
+    case 'ArrowLeft':
+      return { seekBy: -10 };
+    case 'ArrowRight':
+      return { seekBy: 10 };
+    case 'n':
+    case 'N':
+      return { type: 'skip' };
+    case 'p':
+    case 'P':
+      return { type: 'prev' };
+    case 'l':
+    case 'L':
+      return 'fav';
+    case '/':
+      return 'search';
+    case '1':
+      return 'player';
+    case '2':
+      return 'lyrics';
+    case '3':
+      return 'visual';
+    case '4':
+      return 'room';
+  }
+  return undefined;
+}
+
+function useShortcuts(on: boolean, setTab: (t: Tab) => void): void {
+  useEffect(() => {
+    if (!on) return;
+    const f = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      const el = e.target as HTMLElement | null;
+      // Pas de raccourci pendant la saisie, ni sur un bouton (Espace l'active déjà).
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      if (e.key === ' ' && el?.tagName === 'BUTTON') return;
+      const s = shortcutFor(e.key);
+      if (!s) return;
+      const cur = getState().player?.current;
+      e.preventDefault();
+      if (s === 'search') {
+        const input = document.querySelector<HTMLInputElement>('.search input');
+        if (input) input.focus();
+        else setTab('queue');
+      } else if (s === 'fav') {
+        if (cur) void favToggle();
+      } else if (typeof s === 'string') setTab(s);
+      else if ('seekBy' in s) {
+        if (cur?.durationSec) void act({ type: 'seek', sec: Math.max(0, Math.min(cur.durationSec - 1, positionNow() + s.seekBy)) });
+      } else if (cur) void act(s);
+    };
+    addEventListener('keydown', f);
+    return () => removeEventListener('keydown', f);
+  }, [on]);
+}
+
+async function favToggle(): Promise<void> {
+  report(await api().fav());
 }
 
 function TabBtn({ on, onClick, children }: { on: boolean; onClick: () => void; children: preact.ComponentChildren }) {
@@ -208,24 +288,48 @@ function NowPlaying({ p }: { p: PlayerView }) {
   }
   return (
     <div class="now">
-      <div class="art">{c.cover ? <img src={c.cover} alt="" /> : <div class="art-empty">♪</div>}</div>
-      <div class="meta">
-        <h1 class="title" title={c.title}>
-          {c.title}
-        </h1>
-        {c.artist && <div class="artist">{c.artist}</div>}
-        <div class="sub">
-          <span class={`badge ${c.bitPerfect ? 'gold' : ''}`} title={c.bitPerfect ? 'Le son YouTube est transmis tel quel, sans ré-encodage' : 'Ré-encodé une seule fois'}>
-            {c.bitPerfect ? '◆' : '◇'} {c.badge}
-          </span>
-          <span class="by">demandé par {c.requestedBy}</span>
+      <div class="vfd">
+        <Turntable cover={c.cover} paused={c.paused} />
+        <div class="meta">
+          <div class="vfd-line">
+            <span>{c.paused ? '❚❚ PAUSE' : '▶ LECTURE'}</span>
+            <span class={`badge ${c.bitPerfect ? 'gold' : ''}`} title={c.bitPerfect ? 'Le son YouTube est transmis tel quel, sans ré-encodage' : 'Ré-encodé une seule fois'}>
+              {c.badge}
+            </span>
+          </div>
+          <div class="title-row">
+            <h1 class="title" title={c.title}>
+              {c.title}
+            </h1>
+            <button type="button" class={`like ${c.liked ? 'on' : ''}`} title={c.liked ? 'Retirer de mes favoris (L)' : 'Ajouter à mes favoris (L)'} aria-pressed={Boolean(c.liked)} onClick={() => void favToggle()}>
+              <Icon name={c.liked ? 'heart' : 'heartLine'} size={22} />
+            </button>
+          </div>
+          {c.artist && <div class="artist">{c.artist}</div>}
+          <div class="sub">
+            <span class="by">mis par {c.requestedBy}</span>
+          </div>
+          <Progress c={c} />
         </div>
       </div>
-      <Progress c={c} />
       <Controls p={p} />
       <ReactionBar />
       <Modes p={p} />
       {p.activity && <div class="activity">{p.activity}</div>}
+    </div>
+  );
+}
+
+/** Platine : le disque tourne à 33 tours, la pochette sert d'étiquette ; le bras se lève à la pause. */
+function Turntable({ cover, paused }: { cover?: string; paused: boolean }) {
+  return (
+    <div class={`deck ${paused ? 'paused' : ''}`} aria-hidden="true">
+      <div class="disc">
+        <div class="label">{cover ? <img src={cover} alt="" /> : <span>♪</span>}</div>
+      </div>
+      <div class="sheen" />
+      <div class="pivot" />
+      <div class="tonearm" />
     </div>
   );
 }
@@ -295,13 +399,13 @@ function Controls({ p }: { p: PlayerView }) {
         <Icon name="loop" />
         {p.settings.loop === 'track' && <span class="pip">1</span>}
       </button>
-      <button type="button" class="ctl" title="Précédent" onClick={() => void act({ type: 'prev' })}>
+      <button type="button" class="ctl" title="Précédent" data-key="P" onClick={() => void act({ type: 'prev' })}>
         <Icon name="prev" size={26} />
       </button>
-      <button type="button" class="ctl big" title={c.paused ? 'Lecture' : 'Pause'} onClick={() => void act({ type: 'toggle' })}>
+      <button type="button" class="ctl big" title={c.paused ? 'Lecture' : 'Pause'} data-key="␣" onClick={() => void act({ type: 'toggle' })}>
         <Icon name={c.paused ? 'play' : 'pause'} size={32} />
       </button>
-      <button type="button" class="ctl" title={c.skipNeeded ? 'Voter pour passer' : 'Suivant'} onClick={() => void act({ type: 'skip' })}>
+      <button type="button" class="ctl" title={c.skipNeeded ? 'Voter pour passer' : 'Suivant'} data-key="N" onClick={() => void act({ type: 'skip' })}>
         <Icon name="next" size={26} />
         {votes && <span class="pip wide">{votes}</span>}
       </button>
@@ -460,6 +564,47 @@ function Queue({ p }: { p: PlayerView }) {
           </li>
         ))}
       </ol>
+      <History list={p.history} />
+    </div>
+  );
+}
+
+/** Derniers morceaux joués, repliable, avec « rejouer ensuite ». */
+function History({ list }: { list: TrackView[] }) {
+  const [open, setOpen] = useState(false);
+  if (!list.length) return null;
+  return (
+    <div class="history">
+      <button type="button" class="qhead fold" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <h2>Déjà joués</h2>
+        <span>
+          {list.length} · {open ? 'masquer' : 'afficher'}
+        </span>
+      </button>
+      {open && (
+        <ol>
+          {list.map((t) => (
+            <li key={t.id}>
+              {t.cover ? <img class="thumb" src={t.cover} alt="" loading="lazy" /> : <span class="thumb" />}
+              <span class="info">
+                <span class="t">{t.title}</span>
+                <span class="a">
+                  {t.artist ? `${t.artist} · ` : ''}
+                  {t.requestedBy}
+                </span>
+              </span>
+              <span class="dur">{fmt(t.durationSec)}</span>
+              {t.url && (
+                <span class="row-actions">
+                  <button type="button" class="icon-btn" title="Rejouer ensuite" onClick={() => void api().add(t.url!, true).then(report)}>
+                    <Icon name="replay" size={16} />
+                  </button>
+                </span>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
     </div>
   );
 }
@@ -468,12 +613,22 @@ function AddBox() {
   const [q, setQ] = useState('');
   const [res, setRes] = useState<SearchItem[]>([]);
   const [busy, setBusy] = useState(false);
+  const [favs, setFavs] = useState<SearchItem[]>();
   const seq = useRef(0);
   const isLink = /^https?:\/\/|^spotify:/i.test(q.trim());
 
+  const showFavs = async () => {
+    if (favs) return setFavs(undefined);
+    const r = await api().favorites();
+    if (!r.length) return toast('Pas encore de favoris : clique ❤️ (ou L) pendant un morceau que tu aimes.');
+    setFavs(r);
+  };
+  // Favoris ouverts : la saisie filtre la liste au lieu de chercher.
+  const shownFavs = favs?.filter((f) => `${f.title} ${f.artist}`.toLowerCase().includes(q.trim().toLowerCase()));
+
   useEffect(() => {
     const text = q.trim();
-    if (text.length < 2 || isLink) return setRes([]);
+    if (favs || text.length < 2 || isLink) return setRes([]);
     const n = ++seq.current;
     const t = setTimeout(async () => {
       const r = await api().search(text);
@@ -490,8 +645,10 @@ function AddBox() {
     if (!r.error) {
       setQ('');
       setRes([]);
+      setFavs(undefined);
     }
   };
+  const list = shownFavs ?? res;
 
   return (
     <div class="add">
@@ -499,21 +656,33 @@ function AddBox() {
         class="search"
         onSubmit={(e) => {
           e.preventDefault();
-          if (q.trim()) void add(q.trim());
+          if (shownFavs) {
+            if (shownFavs[0]) void add(shownFavs[0].url);
+          } else if (q.trim()) void add(q.trim());
         }}
       >
         <Icon name="search" size={18} />
         <input
           value={q}
           onInput={(e) => setQ((e.target as HTMLInputElement).value)}
-          placeholder="Ajouter : recherche ou lien YouTube, SoundCloud, Spotify"
+          placeholder={favs ? 'Filtrer mes favoris' : 'Ajouter : recherche ou lien YouTube, SoundCloud, Spotify'}
           maxLength={400}
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape') return;
+            setQ('');
+            setFavs(undefined);
+            (e.target as HTMLInputElement).blur();
+          }}
         />
+        <button type="button" class={`icon-btn fav-btn ${favs ? 'on' : ''}`} title="Mes favoris" aria-pressed={Boolean(favs)} onClick={() => void showFavs()}>
+          <Icon name={favs ? 'heart' : 'heartLine'} size={18} />
+        </button>
         {busy ? <span class="spinner small" /> : q && <button type="submit" class="go">{isLink ? 'Ajouter' : 'Entrée'}</button>}
       </form>
-      {res.length > 0 && (
+      {shownFavs && !shownFavs.length && <p class="results empty">Aucun favori ne correspond.</p>}
+      {list.length > 0 && (
         <ul class="results">
-          {res.map((r) => (
+          {list.map((r) => (
             <li key={r.url}>
               {r.cover ? <img class="thumb" src={r.cover} alt="" /> : <span class="thumb" />}
               <span class="info">
@@ -575,6 +744,19 @@ function Settings({ onClose }: { onClose: () => void }) {
           />
           <small>Le son de Discord arrive un peu après l’image. Si les paroles sont en avance, augmente ; en retard, diminue. Réglage propre à cet appareil.</small>
         </label>
+        <div class="field">
+          <span>Raccourcis clavier</span>
+          <dl class="keys">
+            {SHORTCUTS.map(([k, d]) => (
+              <div key={k}>
+                <dt>
+                  <kbd>{k}</kbd>
+                </dt>
+                <dd>{d}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
         <button type="button" class="danger-btn" onClick={() => void act({ type: 'stop' }).then(onClose)}>
           <Icon name="stop" size={16} /> Arrêter la musique et vider la file
         </button>
