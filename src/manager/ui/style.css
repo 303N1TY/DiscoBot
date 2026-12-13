@@ -61,6 +61,9 @@ code { background: var(--soft); padding: .1em .35em; border-radius: 5px; font-si
   position: sticky; top: 0; z-index: 5;
 }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.1rem; }
+/* Logotype : Space Grotesk 700 embarquée (licence OFL, space-grotesk-OFL.txt), minuscules, approche serrée. */
+@font-face { font-family: 'Space Grotesk'; font-weight: 700; font-display: swap; src: url('/space-grotesk-700.woff2') format('woff2'); }
+.brand span { font-family: 'Space Grotesk', system-ui, sans-serif; font-size: 1.35rem; letter-spacing: -0.04em; }
 
 main { max-width: 760px; margin: 0 auto; padding: 28px 20px 60px; }
 
