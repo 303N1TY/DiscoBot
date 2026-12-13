@@ -64,6 +64,8 @@ export function startMock(): void {
   let at = Date.now();
   const settings: PlayerView['settings'] = { loop: 'off', radio: 'similar', karaoke: false, fair: true };
   let activity: string | undefined = '➕ Malik a ajouté « Glass Garden »';
+  const history: TrackView[] = [make(4), make(5), make(2)];
+  const liked = new Set<string>(['Gold Hour']);
 
   const pos = () => (cur.paused ? cur.positionSec : cur.positionSec + (Date.now() - at) / 1000);
   const push = () => {
@@ -72,9 +74,9 @@ export function startMock(): void {
     const player: PlayerView = {
       ts: at,
       game: false,
-      current: { ...cur },
+      current: { ...cur, liked: liked.has(cur.title) },
       queue: [...queue],
-      history: [],
+      history: history.slice(0, 10),
       settings: { ...settings },
       activity,
       lyricsKey: `${cur.id}:ok`,
@@ -86,7 +88,9 @@ export function startMock(): void {
   };
   const next = () => {
     const nx = queue.shift();
-    if (nx) cur = { ...cur, ...nx, positionSec: 0, skipVotes: 0 };
+    if (!nx) return;
+    history.unshift({ ...cur });
+    cur = { ...cur, ...nx, positionSec: 0, skipVotes: 0 };
   };
 
   // ?mock=bt : une partie de blind test simulée (manche, révélation, podium en boucle).
@@ -244,6 +248,18 @@ export function startMock(): void {
     async search(q) {
       await new Promise((r) => setTimeout(r, 250));
       return tracks.slice(0, 5).map(([title, artist, d], k) => ({ url: `https://music.youtube.com/watch?v=${k}`, title: `${title} (${q})`, artist, durationSec: d, cover: cover(k * 70) }));
+    },
+    async fav() {
+      const on = !liked.has(cur.title);
+      if (on) liked.add(cur.title);
+      else liked.delete(cur.title);
+      push();
+      return { reply: on ? `❤️ ${cur.title} ajouté à tes favoris (${liked.size}).` : `💔 ${cur.title} retiré de tes favoris.` };
+    },
+    async favorites() {
+      return tracks
+        .filter(([title]) => liked.has(title))
+        .map(([title, artist, d], k) => ({ url: `https://music.youtube.com/watch?v=f${k}`, title, artist, durationSec: d, cover: cover(k * 70) }));
     },
   };
   setBackend(backend);

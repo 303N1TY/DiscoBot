@@ -1144,7 +1144,7 @@ function requesterKey(it: QueueItem): string {
 }
 
 /** Pochette : celle des métadonnées, sinon la miniature YouTube. */
-export function coverUrl(it: QueueItem): string | undefined {
+export function coverUrl(it: Pick<QueueItem, 'meta' | 'pageUrl'>): string | undefined {
   if (it.meta.thumbnail) return it.meta.thumbnail;
   const id = videoIdFrom(it.pageUrl);
   return id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : undefined;

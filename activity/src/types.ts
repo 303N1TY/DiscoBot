@@ -26,6 +26,7 @@ export interface PlayerView {
     accent?: number;
     skipVotes: number;
     skipNeeded: number;
+    liked?: boolean;
   };
   queue: TrackView[];
   history: TrackView[];
@@ -135,4 +136,8 @@ export interface Backend {
   add(query: string, next?: boolean): Promise<Ack>;
   resume(): Promise<Ack>;
   search(q: string): Promise<SearchItem[]>;
+  /** ❤️ sur le morceau en cours. */
+  fav(): Promise<Ack>;
+  /** Mes favoris, prêts à être ajoutés. */
+  favorites(): Promise<SearchItem[]>;
 }

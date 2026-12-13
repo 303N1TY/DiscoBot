@@ -174,6 +174,16 @@ class Socket implements Backend {
     const m = await this.request({ t: 'search', q });
     return m.t === 'results' ? m.items : [];
   }
+
+  async fav(): Promise<Ack> {
+    const m = await this.request({ t: 'fav' });
+    return m.t === 'ack' ? m : {};
+  }
+
+  async favorites(): Promise<SearchItem[]> {
+    const m = await this.request({ t: 'favs' });
+    return m.t === 'results' ? m.items : [];
+  }
 }
 
 export async function start(): Promise<void> {

@@ -16,7 +16,7 @@ import { Readable } from 'node:stream';
 import type { Client, Guild, GuildMember } from 'discord.js';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { computeWaveform } from '../audio/waveform.js';
-import { addReaction, reactionsFor, toSaved, trackKey } from '../cache/store.js';
+import { addReaction, favorites, isFavorite, reactionsFor, toSaved, trackKey } from '../cache/store.js';
 import { loadSession } from '../cache/store.js';
 import { isPrivileged, playQuery, resumeSession, sendable } from '../commands/shared.js';
 import { activityEnabled, config } from '../config.js';
@@ -26,7 +26,8 @@ import { coverUrl, getPlayer, type GuildPlayer } from '../player/GuildPlayer.js'
 import { musicUrl, searchSongs } from '../sources/ytmusic.js';
 import { roomProfile } from '../stats/room.js';
 import { allowedImage, frontBuild, staticPath, stripProxy } from './http.js';
-import { lyricsView, proxied, snapshot } from './state.js';
+import { favoriteToggleText } from '../commands/social.js';
+import { favoriteView, lyricsView, proxied, snapshot } from './state.js';
 
 const API = 'https://discord.com/api/v10';
 /** Diffusion périodique de l'état : recale la position même sans changement. */
@@ -168,6 +169,8 @@ type ClientMsg =
   | { t: 'search'; rid: number; q: string }
   | { t: 'react'; emoji: string; atSec?: number }
   | { t: 'profile'; rid: number }
+  | { t: 'fav'; rid: number }
+  | { t: 'favs'; rid: number }
   | { t: 'bt'; rid: number; kind: 'choice' | 'guess' | 'peek' | 'stop'; choice?: number; text?: string };
 
 class Conn {
@@ -218,6 +221,8 @@ class Conn {
       if (m.t === 'resume') return this.send({ t: 'ack', rid: m.rid, ...(await this.resume()) });
       if (m.t === 'add') return this.send({ t: 'ack', rid: m.rid, ...(await this.add(m.query, m.next)) });
       if (m.t === 'search') return this.send({ t: 'results', rid: m.rid, items: await this.search(m.q) });
+      if (m.t === 'fav') return this.send({ t: 'ack', rid: m.rid, ...this.toggleFav() });
+      if (m.t === 'favs') return this.send({ t: 'results', rid: m.rid, items: favorites(this.userId).slice(0, 50).map(favoriteView) });
       if (m.t === 'profile') return this.send({ t: 'profile', rid: m.rid, profile: await this.profile() });
       if (m.t === 'bt') return this.send({ t: 'ack', rid: m.rid, ...(await this.blindtest(m)) });
     } catch (e) {
@@ -297,6 +302,7 @@ class Conn {
     }
     p.ensureLyrics();
     const state = snapshot(p);
+    if (state.current && p.current) state.current.liked = isFavorite(this.userId!, toSaved(p.current.item));
     this.send({ t: 'state', state, s: state.ts });
     // Nouveau morceau : les réactions laissées lors des écoutes précédentes.
     const cur = p.current && !p.current.clip ? p.current.item : undefined;
@@ -364,6 +370,15 @@ class Conn {
     const reply = await resumeSession(m, ch!);
     this.sync();
     return { reply: reply.replace(/\*\*/g, '') };
+  }
+
+  /** ❤️ sur le morceau en cours, comme le bouton du panneau. */
+  private toggleFav(): { reply: string } {
+    const cur = this.attached?.current;
+    if (!cur || cur.clip) throw new Error('Rien à mettre en favori pour l’instant.');
+    const reply = favoriteToggleText(this.userId!, cur.item).replace(/\*\*/g, '');
+    this.sendState();
+    return { reply };
   }
 
   /** Profil du salon : personnes du salon vocal du bot (ou du salon de la personne). */
