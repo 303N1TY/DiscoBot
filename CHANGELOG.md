@@ -4,7 +4,16 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versions : 
 
 ## [Non publié]
 
+## [1.1.0] - 2026-12-13
+
+### Ajouté
+- Écran du salon : favoris et historique des morceaux joués (côté serveur), raccourcis clavier (espace, N, P…).
+- Nouvelle identité visuelle : logo boule à facettes, avatar du bot, logotype dans l'application.
+- README : captures et animations de l'écran du salon.
+
 ### Modifié
+- Écran du salon : thème « récepteur de salon » (aluminium brossé, afficheur fluorescent, vinyle qui tourne avec la
+  pochette au centre, touches mécaniques), polices embarquées pour respecter la CSP de Discord.
 - Radio du salon : elle reste dans l'ambiance du morceau en cours (liste « à suivre » de YouTube Music, artistes proches) ;
   les favoris passent quand ils s'enchaînent bien, sinon un morceau proche fait le pont. Accueil des nouveaux venus sur
   3 choix, équité entre les goûts des personnes présentes. La radio « similaires » part du morceau en cours.
