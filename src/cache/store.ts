@@ -188,6 +188,11 @@ export function toggleFavorite(userId: string, track: SavedTrack): boolean {
   return true;
 }
 
+/** Ce morceau est-il dans les favoris de cette personne ? */
+export function isFavorite(userId: string, track: SavedTrack): boolean {
+  return open().prepare('SELECT 1 FROM favorites WHERE user_id = ? AND track_key = ?').get(userId, trackKey(track)) !== undefined;
+}
+
 export function favorites(userId: string): SavedTrack[] {
   const rows = open().prepare('SELECT track FROM favorites WHERE user_id = ? ORDER BY created_at DESC').all(userId) as Array<{ track: string }>;
   return rows.map((r) => JSON.parse(r.track) as SavedTrack);

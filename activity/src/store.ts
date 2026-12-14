@@ -144,6 +144,24 @@ export function liveReaction(r: ReactionView & { itemId: string }): void {
   spawnFloat(r.emoji, r.userName);
 }
 
+/** Fenêtre du signal stéréo du morceau (G, D entrelacés, 8 bits signés), hors état pour ne pas re-rendre. */
+export interface ScopeWindow {
+  itemId: string;
+  rate: number;
+  /** Position (s) du premier échantillon. */
+  from: number;
+  data: Int8Array;
+  /** Le serveur n'a pas de signal pour ce morceau. */
+  none?: boolean;
+}
+let scope: ScopeWindow | undefined;
+export function getScope(): ScopeWindow | undefined {
+  return scope;
+}
+export function setScope(s: ScopeWindow): void {
+  scope = s;
+}
+
 /** Niveau (0-1) de la forme d'onde à une position, interpolé. */
 export function levelAt(w: AppState['wave'], sec: number): number {
   if (!w?.data.length) return 0;

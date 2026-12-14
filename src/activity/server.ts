@@ -15,18 +15,21 @@ import { extname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import type { Client, Guild, GuildMember } from 'discord.js';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { computeScope, scopeSlice } from '../audio/scope.js';
 import { computeWaveform } from '../audio/waveform.js';
-import { addReaction, reactionsFor, toSaved, trackKey } from '../cache/store.js';
+import { addReaction, favorites, isFavorite, reactionsFor, toSaved, trackKey } from '../cache/store.js';
 import { loadSession } from '../cache/store.js';
 import { isPrivileged, playQuery, resumeSession, sendable } from '../commands/shared.js';
 import { activityEnabled, config } from '../config.js';
 import { getScreenGame } from '../game/blindtest.js';
 import { runAction, type PlayerAction } from '../player/actions.js';
 import { coverUrl, getPlayer, type GuildPlayer } from '../player/GuildPlayer.js';
+import { ALBUM_ID, ARTIST_ID, type ArtistTrack, albumPage, artistPage, searchArtists } from '../sources/artist.js';
 import { musicUrl, searchSongs } from '../sources/ytmusic.js';
 import { roomProfile } from '../stats/room.js';
 import { allowedImage, frontBuild, staticPath, stripProxy } from './http.js';
-import { lyricsView, proxied, snapshot } from './state.js';
+import { favoriteToggleText } from '../commands/social.js';
+import { favoriteView, lyricsView, proxied, snapshot } from './state.js';
 
 const API = 'https://discord.com/api/v10';
 /** Diffusion périodique de l'état : recale la position même sans changement. */
@@ -166,8 +169,14 @@ type ClientMsg =
   | { t: 'resume'; rid: number }
   | { t: 'add'; rid: number; query: string; next?: boolean }
   | { t: 'search'; rid: number; q: string }
+  | { t: 'artists'; rid: number; q: string }
+  | { t: 'artist'; rid: number; id: string }
+  | { t: 'album'; rid: number; id: string }
   | { t: 'react'; emoji: string; atSec?: number }
+  | { t: 'scope'; itemId: string; from: number; len: number }
   | { t: 'profile'; rid: number }
+  | { t: 'fav'; rid: number }
+  | { t: 'favs'; rid: number }
   | { t: 'bt'; rid: number; kind: 'choice' | 'guess' | 'peek' | 'stop'; choice?: number; text?: string };
 
 class Conn {
@@ -180,6 +189,8 @@ class Conn {
   private lyricsKey?: string;
   private reactKey?: string;
   private lastReact = 0;
+  /** Une fenêtre du signal stéréo est en préparation : les demandes suivantes attendent. */
+  private scopeBusy = false;
   private recent: number[] = [];
   private readonly onChange = () => this.scheduleState();
   private readonly onReaction = (r: unknown) => this.send({ t: 'reaction', r });
@@ -212,12 +223,18 @@ class Conn {
     if (m.t === 'hello') return this.hello(m);
     if (!this.userId || !this.guild) return;
     if (m.t === 'react') return this.react(m.emoji, m.atSec);
+    if (m.t === 'scope') return this.scope(m.itemId, m.from, m.len);
     if (!this.allow()) return this.send({ t: 'ack', rid: (m as { rid?: number }).rid, error: 'Doucement : trop d’actions d’un coup.' });
     try {
       if (m.t === 'act') return this.send({ t: 'ack', rid: m.rid, ...(await this.act(m.action)) });
       if (m.t === 'resume') return this.send({ t: 'ack', rid: m.rid, ...(await this.resume()) });
       if (m.t === 'add') return this.send({ t: 'ack', rid: m.rid, ...(await this.add(m.query, m.next)) });
       if (m.t === 'search') return this.send({ t: 'results', rid: m.rid, items: await this.search(m.q) });
+      if (m.t === 'artists') return this.send({ t: 'page', rid: m.rid, page: await this.artists(m.q) });
+      if (m.t === 'artist') return this.send({ t: 'page', rid: m.rid, page: await this.artist(m.id) });
+      if (m.t === 'album') return this.send({ t: 'page', rid: m.rid, page: await this.album(m.id) });
+      if (m.t === 'fav') return this.send({ t: 'ack', rid: m.rid, ...this.toggleFav() });
+      if (m.t === 'favs') return this.send({ t: 'results', rid: m.rid, items: favorites(this.userId).slice(0, 50).map(favoriteView) });
       if (m.t === 'profile') return this.send({ t: 'profile', rid: m.rid, profile: await this.profile() });
       if (m.t === 'bt') return this.send({ t: 'ack', rid: m.rid, ...(await this.blindtest(m)) });
     } catch (e) {
@@ -297,6 +314,7 @@ class Conn {
     }
     p.ensureLyrics();
     const state = snapshot(p);
+    if (state.current && p.current) state.current.liked = isFavorite(this.userId!, toSaved(p.current.item));
     this.send({ t: 'state', state, s: state.ts });
     // Nouveau morceau : les réactions laissées lors des écoutes précédentes.
     const cur = p.current && !p.current.clip ? p.current.item : undefined;
@@ -366,6 +384,15 @@ class Conn {
     return { reply: reply.replace(/\*\*/g, '') };
   }
 
+  /** ❤️ sur le morceau en cours, comme le bouton du panneau. */
+  private toggleFav(): { reply: string } {
+    const cur = this.attached?.current;
+    if (!cur || cur.clip) throw new Error('Rien à mettre en favori pour l’instant.');
+    const reply = favoriteToggleText(this.userId!, cur.item).replace(/\*\*/g, '');
+    this.sendState();
+    return { reply };
+  }
+
   /** Profil du salon : personnes du salon vocal du bot (ou du salon de la personne). */
   private async profile(): Promise<unknown> {
     const p = getPlayer(this.guild!.id);
@@ -383,6 +410,23 @@ class Conn {
       if (!w || p.current?.item.id !== item.id) return;
       this.send({ t: 'wave', itemId: item.id, rate: w.rate, data: Buffer.from(w.data).toString('base64') });
     });
+  }
+
+  /** Fenêtre du signal stéréo (oscilloscope X-Y) du morceau en cours, demandée en continu par l'écran. */
+  private scope(itemId: unknown, from: unknown, len: unknown): void {
+    if (this.scopeBusy || typeof itemId !== 'string' || typeof from !== 'number' || typeof len !== 'number' || !Number.isFinite(from + len)) return;
+    const item = getPlayer(this.guild!.id)?.current?.item;
+    if (!item || item.id !== itemId || !item.pageUrl || !item.stream) return;
+    this.scopeBusy = true;
+    void computeScope(item.pageUrl, item.stream)
+      .then((sc) => {
+        if (!sc) return this.send({ t: 'scope', itemId, none: true });
+        const w = scopeSlice(sc, from, len);
+        this.send({ t: 'scope', itemId, rate: sc.rate, from: w.from, data: Buffer.from(w.data.buffer, w.data.byteOffset, w.data.byteLength).toString('base64') });
+      })
+      .finally(() => {
+        this.scopeBusy = false;
+      });
   }
 
   /** Réaction horodatée : enregistrée, puis montrée en direct à tous les écrans du salon. */
@@ -438,6 +482,37 @@ class Conn {
     }));
   }
 
+  /** Artistes correspondant à la saisie (pour proposer leur page au-dessus des morceaux). */
+  private async artists(q: unknown): Promise<unknown[]> {
+    if (typeof q !== 'string' || q.trim().length < 2 || q.length > 200) return [];
+    const hits = await withTimeout(searchArtists(q.trim()), 4000, []);
+    return hits.map((h) => ({ ...h, thumb: proxied(h.thumb) }));
+  }
+
+  private async artist(id: unknown): Promise<unknown> {
+    if (typeof id !== 'string' || !ARTIST_ID.test(id)) throw new Error('Artiste inconnu.');
+    const a = await artistPage(id).catch(() => {
+      throw new Error('Page de l’artiste indisponible.');
+    });
+    const card = (c: { cover?: string }) => ({ ...c, cover: proxied(c.cover) });
+    return {
+      ...a,
+      banner: proxied(a.banner),
+      top: a.top.map(trackItem),
+      albums: a.albums.map(card),
+      singles: a.singles.map(card),
+      similar: a.similar.map((h) => ({ ...h, thumb: proxied(h.thumb) })),
+    };
+  }
+
+  private async album(id: unknown): Promise<unknown> {
+    if (typeof id !== 'string' || !ALBUM_ID.test(id)) throw new Error('Album inconnu.');
+    const l = await albumPage(id).catch(() => {
+      throw new Error('Album indisponible.');
+    });
+    return { ...l, cover: proxied(l.cover), tracks: l.tracks.map(trackItem) };
+  }
+
   private close(): void {
     if (this.poll) clearInterval(this.poll);
     if (this.sendTimer) clearInterval(this.sendTimer);
@@ -445,6 +520,15 @@ class Conn {
     this.attached?.events.off('reaction', this.onReaction);
     this.attached = undefined;
   }
+}
+
+/** Morceau d'une page artiste/album, sous la forme des résultats de recherche de l'écran. */
+function trackItem(t: ArtistTrack): unknown {
+  return { url: musicUrl(t.videoId), title: t.title, artist: t.artists.join(', '), durationSec: t.durationSec, album: t.album, cover: proxied(t.thumb) };
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([p.catch(() => fallback), new Promise<T>((r) => setTimeout(() => r(fallback), ms))]);
 }
 
 // ------------------------------------------------------------------ démarrage

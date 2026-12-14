@@ -98,3 +98,26 @@ describe('profil du salon', () => {
     expect(r.cohesion).toBe(r.pairs[0]!.score);
   });
 });
+
+describe('favoris depuis l’écran', () => {
+  it('isFavorite suit les ajouts et retraits', () => {
+    const t = { meta: { title: 'Midnight Drive', artist: 'Neon Coast' }, pageUrl: 'https://youtu.be/fav1' };
+    expect(store.isFavorite('u9', t)).toBe(false);
+    store.toggleFavorite('u9', t);
+    expect(store.isFavorite('u9', t)).toBe(true);
+    expect(store.isFavorite('u8', t)).toBe(false);
+    store.toggleFavorite('u9', t);
+    expect(store.isFavorite('u9', t)).toBe(false);
+  });
+
+  it('savedQuery rejoue la page, sinon Spotify, sinon titre + artiste', async () => {
+    const { savedQuery, favoriteView } = await import('../src/activity/state.js');
+    expect(savedQuery({ meta: { title: 'x' }, pageUrl: 'https://youtu.be/a', spotify: { id: 's1' } as never })).toBe('https://youtu.be/a');
+    expect(savedQuery({ meta: { title: 'x' }, spotify: { id: 's1' } as never })).toBe('https://open.spotify.com/track/s1');
+    expect(savedQuery({ meta: { title: 'Gold Hour', artist: 'Sunset Arcade' } })).toBe('Gold Hour Sunset Arcade');
+    expect(savedQuery({ meta: { title: 'Seul' } })).toBe('Seul');
+    const v = favoriteView({ meta: { title: 'T', durationSec: 200 }, pageUrl: 'https://www.youtube.com/watch?v=abcdefghijk' });
+    expect(v).toMatchObject({ url: 'https://www.youtube.com/watch?v=abcdefghijk', title: 'T', artist: '', durationSec: 200 });
+    expect(v.cover).toContain('/.proxy/img?u=');
+  }, 30_000); // premier import de state.ts : il charge tout le lecteur, lent quand les tests tournent en parallèle
+});

@@ -1,6 +1,6 @@
 /** Mode démo (?mock) : faux lecteur local pour travailler l'interface hors de Discord. */
-import { getState, liveReaction, setBackend, setState } from './store';
-import type { Backend, GameView, LyricsView, PlayerAction, PlayerView, TrackView } from './types';
+import { getState, liveReaction, setBackend, setScope, setState } from './store';
+import type { AlbumPage, ArtistPage, Backend, GameView, LyricsView, PlayerAction, PlayerView, TrackView } from './types';
 
 function cover(h: number): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${h},70%,55%)"/><stop offset="1" stop-color="hsl(${(h + 60) % 360},70%,25%)"/></linearGradient></defs><rect width="300" height="300" fill="url(#g)"/><circle cx="150" cy="150" r="70" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="18"/></svg>`;
@@ -64,6 +64,8 @@ export function startMock(): void {
   let at = Date.now();
   const settings: PlayerView['settings'] = { loop: 'off', radio: 'similar', karaoke: false, fair: true };
   let activity: string | undefined = '➕ Malik a ajouté « Glass Garden »';
+  const history: TrackView[] = [make(4), make(5), make(2)];
+  const liked = new Set<string>(['Gold Hour']);
 
   const pos = () => (cur.paused ? cur.positionSec : cur.positionSec + (Date.now() - at) / 1000);
   const push = () => {
@@ -72,9 +74,9 @@ export function startMock(): void {
     const player: PlayerView = {
       ts: at,
       game: false,
-      current: { ...cur },
+      current: { ...cur, liked: liked.has(cur.title) },
       queue: [...queue],
-      history: [],
+      history: history.slice(0, 10),
       settings: { ...settings },
       activity,
       lyricsKey: `${cur.id}:ok`,
@@ -86,7 +88,9 @@ export function startMock(): void {
   };
   const next = () => {
     const nx = queue.shift();
-    if (nx) cur = { ...cur, ...nx, positionSec: 0, skipVotes: 0 };
+    if (!nx) return;
+    history.unshift({ ...cur });
+    cur = { ...cur, ...nx, positionSec: 0, skipVotes: 0 };
   };
 
   // ?mock=bt : une partie de blind test simulée (manche, révélation, podium en boucle).
@@ -244,6 +248,66 @@ export function startMock(): void {
     async search(q) {
       await new Promise((r) => setTimeout(r, 250));
       return tracks.slice(0, 5).map(([title, artist, d], k) => ({ url: `https://music.youtube.com/watch?v=${k}`, title: `${title} (${q})`, artist, durationSec: d, cover: cover(k * 70) }));
+    },
+    async artists(q) {
+      await new Promise((r) => setTimeout(r, 200));
+      return [{ id: 'UCdemo-artiste-1', name: q.trim().replace(/^./, (c) => c.toUpperCase()), thumb: cover(200), subtitle: '12,4 M auditeurs par mois' }];
+    },
+    async artist(id) {
+      await new Promise((r) => setTimeout(r, 300));
+      const albums = ['Lumières de nuit', 'Sous la boule', 'Basse fréquence', 'Rétroviseur', 'Premier jet'];
+      const page: ArtistPage = {
+        id,
+        name: 'Artiste de démo',
+        description: 'Duo fictif de musique électronique, inventé pour développer l’écran sans Discord. Les pochettes sont des dégradés.',
+        banner: cover(200),
+        top: tracks.slice(0, 5).map(([title, , d], k) => ({ url: `https://music.youtube.com/watch?v=a${k}`, title, artist: 'Artiste de démo', durationSec: d, album: albums[k % 3], cover: cover(k * 50) })),
+        albums: albums.map((title, k) => ({ id: `MPREb_demo${k}`, title, subtitle: `Album • ${2024 - k * 3}`, year: String(2024 - k * 3), cover: cover(k * 70 + 20) })),
+        singles: albums.slice(0, 3).map((title, k) => ({ id: `MPREb_single${k}`, title: `${title} (Edit)`, subtitle: `Single • ${2025 - k}`, cover: cover(k * 90 + 140) })),
+        similar: ['Les Voisins', 'Néon Club', 'Satellite'].map((name, k) => ({ id: `UCdemo-similaire-${k}`, name, thumb: cover(k * 110 + 30), subtitle: `${k + 2} M auditeurs` })),
+      };
+      return page;
+    },
+    async album(id) {
+      await new Promise((r) => setTimeout(r, 300));
+      const page: AlbumPage = {
+        id,
+        title: 'Lumières de nuit',
+        artist: 'Artiste de démo',
+        subtitle: 'Album • 2024',
+        info: `${tracks.length} titres • 42 minutes`,
+        cover: cover(20),
+        url: `https://music.youtube.com/playlist?list=OLAK5uy_${id}`,
+        tracks: tracks.map(([title, , d], k) => ({ url: `https://music.youtube.com/watch?v=l${k}`, title, artist: 'Artiste de démo', durationSec: d, cover: cover(20) })),
+      };
+      return page;
+    },
+    async fav() {
+      const on = !liked.has(cur.title);
+      if (on) liked.add(cur.title);
+      else liked.delete(cur.title);
+      push();
+      return { reply: on ? `❤️ ${cur.title} ajouté à tes favoris (${liked.size}).` : `💔 ${cur.title} retiré de tes favoris.` };
+    },
+    scope(itemId, from, len) {
+      // Signal de démo : une figure de Lissajous dont le rapport dérive lentement, avec un peu de grain.
+      const rate = 16_000;
+      const n = Math.round(Math.min(4, len) * rate);
+      const data = new Int8Array(n * 2);
+      for (let k = 0; k < n; k++) {
+        const t = from + k / rate;
+        const a = Math.PI * 2 * 70 * t;
+        const ratio = 1.5 + 0.5 * Math.sin(t * 0.21);
+        const g = 0.75 + 0.2 * Math.sin(t * 3.1);
+        data[k * 2] = Math.round(127 * g * (0.9 * Math.sin(a) + 0.1 * Math.sin(a * 7 + t)));
+        data[k * 2 + 1] = Math.round(127 * g * (0.9 * Math.sin(a * ratio + t * 0.7) + 0.1 * Math.sin(a * 5)));
+      }
+      setTimeout(() => setScope({ itemId, rate, from, data }), 30);
+    },
+    async favorites() {
+      return tracks
+        .filter(([title]) => liked.has(title))
+        .map(([title, artist, d], k) => ({ url: `https://music.youtube.com/watch?v=f${k}`, title, artist, durationSec: d, cover: cover(k * 70) }));
     },
   };
   setBackend(backend);

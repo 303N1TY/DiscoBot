@@ -9,6 +9,9 @@
   },
   "dependencies": {
     "@discord/embedded-app-sdk": "^2.5.0",
+    "@fontsource/doto": "^5.3.1",
+    "@fontsource/inter-tight": "^5.3.1",
+    "@fontsource/space-mono": "^5.3.1",
     "preact": "^11.3.0"
   },
   "devDependencies": {

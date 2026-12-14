@@ -1,5 +1,6 @@
 /** Instantané du lecteur envoyé à l'écran de l'Activity (JSON, sans objet Discord). */
 import { coverUrl, type GuildPlayer, type LoopMode, type RadioMode } from '../player/GuildPlayer.js';
+import type { SavedTrack } from '../cache/db.js';
 import type { QueueItem } from '../types.js';
 
 export interface TrackView {
@@ -26,6 +27,8 @@ export interface PlayerView {
     accent?: number;
     skipVotes: number;
     skipNeeded: number;
+    /** Dans les favoris de la personne qui regarde (ajouté par connexion, pas dans l'instantané partagé). */
+    liked?: boolean;
   };
   queue: TrackView[];
   /** Les derniers morceaux joués, le plus récent en premier. */
@@ -99,6 +102,32 @@ export function snapshot(p: GuildPlayer): PlayerView {
     activity: recent,
     lyricsKey: p.lyrics ? `${p.lyrics.itemId}:${p.lyrics.loading ? 'l' : p.lyrics.lines ? 'ok' : 'none'}` : undefined,
     listeners: listeners.map((m) => ({ id: m.id, name: m.displayName, avatar: proxied(m.displayAvatarURL({ size: 64, extension: 'webp' }))! })),
+  };
+}
+
+/** Favori tel que montré dans la recherche de l'écran. */
+export interface FavoriteView {
+  url: string;
+  title: string;
+  artist: string;
+  durationSec?: number;
+  cover?: string;
+}
+
+/** Requête qui rejoue un morceau sauvegardé : sa page, sinon son lien Spotify, sinon titre + artiste. */
+export function savedQuery(t: SavedTrack): string {
+  if (t.pageUrl) return t.pageUrl;
+  if (t.spotify?.id) return `https://open.spotify.com/track/${t.spotify.id}`;
+  return [t.meta.title, t.meta.artist].filter(Boolean).join(' ');
+}
+
+export function favoriteView(t: SavedTrack): FavoriteView {
+  return {
+    url: savedQuery(t),
+    title: t.meta.title,
+    artist: t.meta.artist ?? '',
+    durationSec: t.meta.durationSec,
+    cover: proxied(coverUrl(t)),
   };
 }
 

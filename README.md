@@ -21,7 +21,7 @@ avec un écran interactif, des paroles synchronisées et un blind test. Tu l’h
 
 <br>
 
-<img src="docs/images/ecran-lecteur.jpg" alt="L’écran du salon de DiscoBot dans Discord : pochette, forme d’onde avec réactions, contrôles et file d’attente" width="900">
+<img src="docs/images/anim-lecteur.webp" alt="L’écran du salon de DiscoBot : thème sombre, vinyle qui tourne avec la pochette au centre, afficheur ambré, forme d’onde avec réactions, touches de lecture et file d’attente" width="900">
 
 <sub>L’écran du salon, ouvert directement dans Discord (données de démonstration).</sub>
 
@@ -59,7 +59,7 @@ seulement quand l’écart s’entend.
 <td valign="top">
 
 ### 🖥️ Un vrai écran
-Pochette, forme d’onde cliquable, paroles plein écran, visualiseur, file en glisser-déposer :
+Vinyle qui tourne, forme d’onde cliquable, paroles plein écran, visualiseur, file en glisser-déposer :
 **une page interactive dans Discord**, sur ordinateur et mobile.
 
 </td>
@@ -136,15 +136,22 @@ par la connexion vocale du bot. Seules les personnes présentes dans le salon vo
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/ecran-visu.jpg" alt="Visualiseur : couronne de barres autour de la pochette"></td>
-<td width="50%"><img src="docs/images/ecran-salon.jpg" alt="Onglet Salon : statistiques de la soirée, artistes de chacun et affinités"></td>
+<td width="50%"><img src="docs/images/anim-visu.webp" alt="Visualiseur : oscilloscope en globe terrestre piloté par le signal stéréo"></td>
+<td width="50%"><img src="docs/images/ecran-paroles.jpg" alt="Onglet Paroles : paroles synchronisées plein écran"></td>
 </tr>
 <tr>
 <td><b>Visu</b> · une couronne de barres qui suit l’énergie du morceau.</td>
-<td><b>Salon</b> · la soirée en chiffres, les artistes de chacun et les affinités entre vous.</td>
+<td><b>Paroles</b> · synchronisées, plein écran ; un clic sur une ligne y amène le morceau.</td>
 </tr>
 <tr>
-<td colspan="2"><img src="docs/images/ecran-blindtest.jpg" alt="Blind test : révélation du morceau, points de la manche et classement"></td>
+<td colspan="2"><img src="docs/images/ecran-salon.jpg" alt="Onglet Salon : statistiques de la soirée, artistes de chacun et affinités"></td>
+</tr>
+<tr>
+<td colspan="2"><b>Salon</b> · la soirée en chiffres, les artistes de chacun et les affinités entre vous.</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/ecran-blindtest-manche.jpg" alt="Blind test : compte à rebours et saisie libre du titre"></td>
+<td width="50%"><img src="docs/images/ecran-blindtest.jpg" alt="Blind test : révélation du morceau, points de la manche et classement"></td>
 </tr>
 <tr>
 <td colspan="2"><b>Blind test</b> · compte à rebours, buzzer sur 4 propositions (touches 1-4) ou <b>saisie libre</b> pour +300 pts
