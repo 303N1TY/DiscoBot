@@ -1,7 +1,7 @@
 /** Authentification Discord (Embedded App SDK) puis WebSocket vers le serveur du bot. */
 import { DiscordSDK } from '@discord/embedded-app-sdk';
 import { getState, liveReaction, setBackend, setScope, setState } from './store';
-import type { Ack, Backend, BlindtestMove, GameView, LyricsView, PlayerAction, PlayerView, ReactionView, ResumeView, RoomProfile, SearchItem } from './types';
+import type { Ack, AlbumPage, ArtistHit, ArtistPage, Backend, BlindtestMove, GameView, LyricsView, PlayerAction, PlayerView, ReactionView, ResumeView, RoomProfile, SearchItem } from './types';
 
 /** Codes de fermeture définitifs (authentification refusée) : pas de reconnexion. */
 const FATAL: Record<number, string> = {
@@ -50,6 +50,7 @@ type ServerMsg =
   | { t: 'pong'; c: number; s: number }
   | ({ t: 'ack'; rid: number } & Ack)
   | { t: 'results'; rid: number; items: SearchItem[] }
+  | { t: 'page'; rid: number; page: unknown }
   | { t: 'profile'; rid: number; profile: RoomProfile };
 
 class Socket implements Backend {
@@ -127,6 +128,7 @@ class Socket implements Backend {
       }
       case 'ack':
       case 'results':
+      case 'page':
       case 'profile':
         this.waiting.get(m.rid)?.(m);
         this.waiting.delete(m.rid);
@@ -178,6 +180,21 @@ class Socket implements Backend {
   async search(q: string): Promise<SearchItem[]> {
     const m = await this.request({ t: 'search', q });
     return m.t === 'results' ? m.items : [];
+  }
+
+  async artists(q: string): Promise<ArtistHit[]> {
+    const m = await this.request({ t: 'artists', q });
+    return m.t === 'page' && Array.isArray(m.page) ? (m.page as ArtistHit[]) : [];
+  }
+
+  async artist(id: string): Promise<ArtistPage | undefined> {
+    const m = await this.request({ t: 'artist', id });
+    return m.t === 'page' ? (m.page as ArtistPage) : undefined;
+  }
+
+  async album(id: string): Promise<AlbumPage | undefined> {
+    const m = await this.request({ t: 'album', id });
+    return m.t === 'page' ? (m.page as AlbumPage) : undefined;
   }
 
   scope(itemId: string, from: number, len: number): void {

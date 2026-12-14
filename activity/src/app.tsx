@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { ArtistRow, Browser, type Page } from './artist';
 import { Blindtest } from './blindtest';
 import { Icon } from './icons';
 import { Floats, Markers, ReactionBar, useReplay } from './reactions';
@@ -6,7 +7,7 @@ import { Room } from './room';
 import { Visualizer, WaveBar } from './visual';
 import { act, fmt, hex, report, toast, toastSet } from './ui';
 import { api, getLatency, getState, positionNow, setLatency, useApp, useFrame, type AppState } from './store';
-import type { LyricsView, PlayerAction, PlayerView, SearchItem, TrackView } from './types';
+import type { ArtistHit, LyricsView, PlayerAction, PlayerView, SearchItem, TrackView } from './types';
 
 function useWide(): boolean {
   const q = '(min-width: 860px)';
@@ -614,6 +615,8 @@ function AddBox() {
   const [res, setRes] = useState<SearchItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [favs, setFavs] = useState<SearchItem[]>();
+  const [artists, setArtists] = useState<ArtistHit[]>([]);
+  const [page, setPage] = useState<Page>();
   const seq = useRef(0);
   const isLink = /^https?:\/\/|^spotify:/i.test(q.trim());
 
@@ -628,11 +631,19 @@ function AddBox() {
 
   useEffect(() => {
     const text = q.trim();
-    if (favs || text.length < 2 || isLink) return setRes([]);
+    if (favs || text.length < 2 || isLink) {
+      setArtists([]);
+      return setRes([]);
+    }
     const n = ++seq.current;
-    const t = setTimeout(async () => {
-      const r = await api().search(text);
-      if (n === seq.current) setRes(r);
+    const t = setTimeout(() => {
+      // Les deux recherches partent ensemble ; chacune s'affiche dès qu'elle arrive.
+      void api()
+        .search(text)
+        .then((r) => n === seq.current && setRes(r));
+      void api()
+        .artists(text)
+        .then((a) => n === seq.current && setArtists(a));
     }, 300);
     return () => clearTimeout(t);
   }, [q]);
@@ -645,9 +656,17 @@ function AddBox() {
     if (!r.error) {
       setQ('');
       setRes([]);
+      setArtists([]);
       setFavs(undefined);
     }
   };
+  const openArtist = (a: ArtistHit) => {
+    setPage({ kind: 'artist', id: a.id, name: a.name });
+    setQ('');
+    setRes([]);
+    setArtists([]);
+  };
+  const shownArtists = shownFavs ? [] : artists;
   const list = shownFavs ?? res;
 
   return (
@@ -680,8 +699,13 @@ function AddBox() {
         {busy ? <span class="spinner small" /> : q && <button type="submit" class="go">{isLink ? 'Ajouter' : 'Entrée'}</button>}
       </form>
       {shownFavs && !shownFavs.length && <p class="results empty">Aucun favori ne correspond.</p>}
-      {list.length > 0 && (
+      {page && <Browser start={page} onClose={() => setPage(undefined)} />}
+      {list.length + shownArtists.length > 0 && (
         <ul class="results">
+          {shownArtists.map((a) => (
+            <ArtistRow key={a.id} a={a} onOpen={() => openArtist(a)} />
+          ))}
+          {shownArtists.length > 0 && list.length > 0 && <li class="sep" aria-hidden="true" />}
           {list.map((r) => (
             <li key={r.url}>
               {r.cover ? <img class="thumb" src={r.cover} alt="" /> : <span class="thumb" />}

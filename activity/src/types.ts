@@ -56,6 +56,44 @@ export interface SearchItem {
   cover?: string;
 }
 
+export interface ArtistHit {
+  id: string;
+  name: string;
+  thumb?: string;
+  subtitle?: string;
+}
+
+export interface AlbumCard {
+  id: string;
+  title: string;
+  subtitle?: string;
+  year?: string;
+  cover?: string;
+}
+
+export interface ArtistPage {
+  id: string;
+  name: string;
+  description?: string;
+  banner?: string;
+  top: SearchItem[];
+  albums: AlbumCard[];
+  singles: AlbumCard[];
+  similar: ArtistHit[];
+}
+
+export interface AlbumPage {
+  id: string;
+  title: string;
+  artist?: string;
+  subtitle?: string;
+  info?: string;
+  cover?: string;
+  /** Playlist de l'album : l'ajouter met tout l'album en file. */
+  url?: string;
+  tracks: SearchItem[];
+}
+
 export type PlayerAction =
   | { type: 'toggle' }
   | { type: 'skip' }
@@ -136,6 +174,11 @@ export interface Backend {
   add(query: string, next?: boolean): Promise<Ack>;
   resume(): Promise<Ack>;
   search(q: string): Promise<SearchItem[]>;
+  /** Artistes dont le nom correspond à la saisie. */
+  artists(q: string): Promise<ArtistHit[]>;
+  /** Page d'un artiste (titres populaires, discographie) ; undefined si indisponible. */
+  artist(id: string): Promise<ArtistPage | undefined>;
+  album(id: string): Promise<AlbumPage | undefined>;
   /** ❤️ sur le morceau en cours. */
   fav(): Promise<Ack>;
   /** Mes favoris, prêts à être ajoutés. */

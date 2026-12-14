@@ -1,6 +1,6 @@
 /** Mode démo (?mock) : faux lecteur local pour travailler l'interface hors de Discord. */
 import { getState, liveReaction, setBackend, setScope, setState } from './store';
-import type { Backend, GameView, LyricsView, PlayerAction, PlayerView, TrackView } from './types';
+import type { AlbumPage, ArtistPage, Backend, GameView, LyricsView, PlayerAction, PlayerView, TrackView } from './types';
 
 function cover(h: number): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${h},70%,55%)"/><stop offset="1" stop-color="hsl(${(h + 60) % 360},70%,25%)"/></linearGradient></defs><rect width="300" height="300" fill="url(#g)"/><circle cx="150" cy="150" r="70" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="18"/></svg>`;
@@ -248,6 +248,39 @@ export function startMock(): void {
     async search(q) {
       await new Promise((r) => setTimeout(r, 250));
       return tracks.slice(0, 5).map(([title, artist, d], k) => ({ url: `https://music.youtube.com/watch?v=${k}`, title: `${title} (${q})`, artist, durationSec: d, cover: cover(k * 70) }));
+    },
+    async artists(q) {
+      await new Promise((r) => setTimeout(r, 200));
+      return [{ id: 'UCdemo-artiste-1', name: q.trim().replace(/^./, (c) => c.toUpperCase()), thumb: cover(200), subtitle: '12,4 M auditeurs par mois' }];
+    },
+    async artist(id) {
+      await new Promise((r) => setTimeout(r, 300));
+      const albums = ['Lumières de nuit', 'Sous la boule', 'Basse fréquence', 'Rétroviseur', 'Premier jet'];
+      const page: ArtistPage = {
+        id,
+        name: 'Artiste de démo',
+        description: 'Duo fictif de musique électronique, inventé pour développer l’écran sans Discord. Les pochettes sont des dégradés.',
+        banner: cover(200),
+        top: tracks.slice(0, 5).map(([title, , d], k) => ({ url: `https://music.youtube.com/watch?v=a${k}`, title, artist: 'Artiste de démo', durationSec: d, album: albums[k % 3], cover: cover(k * 50) })),
+        albums: albums.map((title, k) => ({ id: `MPREb_demo${k}`, title, subtitle: `Album • ${2024 - k * 3}`, year: String(2024 - k * 3), cover: cover(k * 70 + 20) })),
+        singles: albums.slice(0, 3).map((title, k) => ({ id: `MPREb_single${k}`, title: `${title} (Edit)`, subtitle: `Single • ${2025 - k}`, cover: cover(k * 90 + 140) })),
+        similar: ['Les Voisins', 'Néon Club', 'Satellite'].map((name, k) => ({ id: `UCdemo-similaire-${k}`, name, thumb: cover(k * 110 + 30), subtitle: `${k + 2} M auditeurs` })),
+      };
+      return page;
+    },
+    async album(id) {
+      await new Promise((r) => setTimeout(r, 300));
+      const page: AlbumPage = {
+        id,
+        title: 'Lumières de nuit',
+        artist: 'Artiste de démo',
+        subtitle: 'Album • 2024',
+        info: `${tracks.length} titres • 42 minutes`,
+        cover: cover(20),
+        url: `https://music.youtube.com/playlist?list=OLAK5uy_${id}`,
+        tracks: tracks.map(([title, , d], k) => ({ url: `https://music.youtube.com/watch?v=l${k}`, title, artist: 'Artiste de démo', durationSec: d, cover: cover(20) })),
+      };
+      return page;
     },
     async fav() {
       const on = !liked.has(cur.title);
