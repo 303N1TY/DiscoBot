@@ -21,7 +21,7 @@ avec un écran interactif, des paroles synchronisées et un blind test. Tu l’h
 
 <br>
 
-<img src="docs/images/anim-lecteur.webp" alt="L’écran du salon de DiscoBot : vinyle qui tourne avec la pochette au centre, afficheur fluorescent, forme d’onde avec réactions, touches et file d’attente" width="900">
+<img src="docs/images/anim-lecteur.webp" alt="L’écran du salon de DiscoBot : thème sombre, vinyle qui tourne avec la pochette au centre, afficheur ambré, forme d’onde avec réactions, touches de lecture et file d’attente" width="900">
 
 <sub>L’écran du salon, ouvert directement dans Discord (données de démonstration).</sub>
 
@@ -136,7 +136,7 @@ par la connexion vocale du bot. Seules les personnes présentes dans le salon vo
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/anim-visu.webp" alt="Visualiseur : couronne de barres animée autour de la pochette"></td>
+<td width="50%"><img src="docs/images/anim-visu.webp" alt="Visualiseur : oscilloscope en globe terrestre piloté par le signal stéréo"></td>
 <td width="50%"><img src="docs/images/ecran-paroles.jpg" alt="Onglet Paroles : paroles synchronisées plein écran"></td>
 </tr>
 <tr>
