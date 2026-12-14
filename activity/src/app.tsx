@@ -122,7 +122,7 @@ function Main({ s }: { s: AppState }) {
           ) : left === 'lyrics' ? (
             <Lyrics s={s} />
           ) : left === 'visual' ? (
-            <Visualizer cover={p.current?.cover} accent={hex(p.current?.accent)} />
+            <Visualizer title={p.current?.title} artist={p.current?.artist} />
           ) : tab === 'queue' ? (
             <Queue p={p} />
           ) : (

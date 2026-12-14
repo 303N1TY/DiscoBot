@@ -1,6 +1,6 @@
 /** Authentification Discord (Embedded App SDK) puis WebSocket vers le serveur du bot. */
 import { DiscordSDK } from '@discord/embedded-app-sdk';
-import { getState, liveReaction, setBackend, setState } from './store';
+import { getState, liveReaction, setBackend, setScope, setState } from './store';
 import type { Ack, Backend, BlindtestMove, GameView, LyricsView, PlayerAction, PlayerView, ReactionView, ResumeView, RoomProfile, SearchItem } from './types';
 
 /** Codes de fermeture définitifs (authentification refusée) : pas de reconnexion. */
@@ -46,6 +46,7 @@ type ServerMsg =
   | { t: 'reactions'; itemId: string | null; list: ReactionView[] }
   | { t: 'reaction'; r: ReactionView & { itemId: string } }
   | { t: 'wave'; itemId: string; rate: number; data: string }
+  | { t: 'scope'; itemId: string; none?: boolean; rate?: number; from?: number; data?: string }
   | { t: 'pong'; c: number; s: number }
   | ({ t: 'ack'; rid: number } & Ack)
   | { t: 'results'; rid: number; items: SearchItem[] }
@@ -110,6 +111,10 @@ class Socket implements Backend {
         return liveReaction(m.r);
       case 'wave':
         return setState({ wave: { itemId: m.itemId, rate: m.rate, data: Uint8Array.from(atob(m.data), (ch) => ch.charCodeAt(0)) } });
+      case 'scope': {
+        const bytes = Uint8Array.from(atob(m.data ?? ''), (ch) => ch.charCodeAt(0));
+        return setScope({ itemId: m.itemId, rate: m.rate ?? 1, from: m.from ?? 0, data: new Int8Array(bytes.buffer), none: m.none });
+      }
       case 'pong': {
         const now = Date.now();
         const rtt = now - m.c;
@@ -173,6 +178,10 @@ class Socket implements Backend {
   async search(q: string): Promise<SearchItem[]> {
     const m = await this.request({ t: 'search', q });
     return m.t === 'results' ? m.items : [];
+  }
+
+  scope(itemId: string, from: number, len: number): void {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ t: 'scope', itemId, from, len }));
   }
 
   async fav(): Promise<Ack> {

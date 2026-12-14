@@ -1,5 +1,5 @@
 /** Mode démo (?mock) : faux lecteur local pour travailler l'interface hors de Discord. */
-import { getState, liveReaction, setBackend, setState } from './store';
+import { getState, liveReaction, setBackend, setScope, setState } from './store';
 import type { Backend, GameView, LyricsView, PlayerAction, PlayerView, TrackView } from './types';
 
 function cover(h: number): string {
@@ -255,6 +255,21 @@ export function startMock(): void {
       else liked.delete(cur.title);
       push();
       return { reply: on ? `❤️ ${cur.title} ajouté à tes favoris (${liked.size}).` : `💔 ${cur.title} retiré de tes favoris.` };
+    },
+    scope(itemId, from, len) {
+      // Signal de démo : une figure de Lissajous dont le rapport dérive lentement, avec un peu de grain.
+      const rate = 16_000;
+      const n = Math.round(Math.min(4, len) * rate);
+      const data = new Int8Array(n * 2);
+      for (let k = 0; k < n; k++) {
+        const t = from + k / rate;
+        const a = Math.PI * 2 * 70 * t;
+        const ratio = 1.5 + 0.5 * Math.sin(t * 0.21);
+        const g = 0.75 + 0.2 * Math.sin(t * 3.1);
+        data[k * 2] = Math.round(127 * g * (0.9 * Math.sin(a) + 0.1 * Math.sin(a * 7 + t)));
+        data[k * 2 + 1] = Math.round(127 * g * (0.9 * Math.sin(a * ratio + t * 0.7) + 0.1 * Math.sin(a * 5)));
+      }
+      setTimeout(() => setScope({ itemId, rate, from, data }), 30);
     },
     async favorites() {
       return tracks

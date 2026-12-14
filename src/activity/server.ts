@@ -15,6 +15,7 @@ import { extname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import type { Client, Guild, GuildMember } from 'discord.js';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { computeScope, scopeSlice } from '../audio/scope.js';
 import { computeWaveform } from '../audio/waveform.js';
 import { addReaction, favorites, isFavorite, reactionsFor, toSaved, trackKey } from '../cache/store.js';
 import { loadSession } from '../cache/store.js';
@@ -168,6 +169,7 @@ type ClientMsg =
   | { t: 'add'; rid: number; query: string; next?: boolean }
   | { t: 'search'; rid: number; q: string }
   | { t: 'react'; emoji: string; atSec?: number }
+  | { t: 'scope'; itemId: string; from: number; len: number }
   | { t: 'profile'; rid: number }
   | { t: 'fav'; rid: number }
   | { t: 'favs'; rid: number }
@@ -183,6 +185,8 @@ class Conn {
   private lyricsKey?: string;
   private reactKey?: string;
   private lastReact = 0;
+  /** Une fenêtre du signal stéréo est en préparation : les demandes suivantes attendent. */
+  private scopeBusy = false;
   private recent: number[] = [];
   private readonly onChange = () => this.scheduleState();
   private readonly onReaction = (r: unknown) => this.send({ t: 'reaction', r });
@@ -215,6 +219,7 @@ class Conn {
     if (m.t === 'hello') return this.hello(m);
     if (!this.userId || !this.guild) return;
     if (m.t === 'react') return this.react(m.emoji, m.atSec);
+    if (m.t === 'scope') return this.scope(m.itemId, m.from, m.len);
     if (!this.allow()) return this.send({ t: 'ack', rid: (m as { rid?: number }).rid, error: 'Doucement : trop d’actions d’un coup.' });
     try {
       if (m.t === 'act') return this.send({ t: 'ack', rid: m.rid, ...(await this.act(m.action)) });
@@ -398,6 +403,23 @@ class Conn {
       if (!w || p.current?.item.id !== item.id) return;
       this.send({ t: 'wave', itemId: item.id, rate: w.rate, data: Buffer.from(w.data).toString('base64') });
     });
+  }
+
+  /** Fenêtre du signal stéréo (oscilloscope X-Y) du morceau en cours, demandée en continu par l'écran. */
+  private scope(itemId: unknown, from: unknown, len: unknown): void {
+    if (this.scopeBusy || typeof itemId !== 'string' || typeof from !== 'number' || typeof len !== 'number' || !Number.isFinite(from + len)) return;
+    const item = getPlayer(this.guild!.id)?.current?.item;
+    if (!item || item.id !== itemId || !item.pageUrl || !item.stream) return;
+    this.scopeBusy = true;
+    void computeScope(item.pageUrl, item.stream)
+      .then((sc) => {
+        if (!sc) return this.send({ t: 'scope', itemId, none: true });
+        const w = scopeSlice(sc, from, len);
+        this.send({ t: 'scope', itemId, rate: sc.rate, from: w.from, data: Buffer.from(w.data.buffer, w.data.byteOffset, w.data.byteLength).toString('base64') });
+      })
+      .finally(() => {
+        this.scopeBusy = false;
+      });
   }
 
   /** Réaction horodatée : enregistrée, puis montrée en direct à tous les écrans du salon. */

@@ -140,4 +140,6 @@ export interface Backend {
   fav(): Promise<Ack>;
   /** Mes favoris, prêts à être ajoutés. */
   favorites(): Promise<SearchItem[]>;
+  /** Demande une fenêtre du signal stéréo (oscilloscope X-Y) ; la réponse arrive par setScope. */
+  scope(itemId: string, from: number, len: number): void;
 }

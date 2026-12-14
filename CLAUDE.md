@@ -40,7 +40,8 @@ Ne pas lancer `npm start`/`npm run dev` si le conteneur Docker tourne : deux ins
 - `setup.ts` — logique pure de l'assistant d'installation (`scripts/setup.ts`) : rendu du `.env`, contrôle des saisies, lien d'invitation.
 - `config.ts` — lecture et validation de `.env` (lu **à l'import** : dans les tests, `vi.stubEnv` + `vi.resetModules`).
 - `audio/` — `pipeline.ts` décide *copy* (Opus natif) vs *encode* et construit les arguments ffmpeg ; `loudness.ts` (EBU R128) ; `stream.ts` ;
-  `waveform.ts` (forme d'onde pour l'écran, passe séparée qui ne touche pas au son joué) ; `filecache.ts` (cache LRU des fichiers sources).
+  `waveform.ts` (forme d'onde pour l'écran, passe séparée qui ne touche pas au son joué) ;
+  `scope.ts` (signal stéréo 16 kHz / 8 bits pour l'oscilloscope de l'écran, gardé en mémoire, servi par fenêtres) ; `filecache.ts` (cache LRU des fichiers sources).
 - `sources/` — `resolve.ts` transforme une requête en éléments de file ; `matcher.ts` score Spotify → YouTube/SoundCloud ;
   `ytdlp.ts`, `ytmusic.ts`, `spotify.ts`, `lyrics.ts` (LRCLIB), `sponsorblock.ts`.
 - `player/` — `GuildPlayer.ts` (un lecteur par serveur : file, préchargement, boucle, radio, votes) ;
