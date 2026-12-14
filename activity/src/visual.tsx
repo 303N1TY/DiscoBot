@@ -186,7 +186,7 @@ export function Visualizer({ title, artist }: { title?: string; artist?: string 
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
       ctx.shadowBlur = 0;
-      ctx.fillStyle = `rgba(4, 8, 7, ${0.3 - kick * 0.1})`;
+      ctx.fillStyle = `rgba(14, 11, 9, ${0.3 - kick * 0.1})`;
       ctx.fillRect(0, 0, w, h);
       ctx.globalCompositeOperation = 'lighter';
       ctx.strokeStyle = color;
@@ -292,8 +292,8 @@ export function Visualizer({ title, artist }: { title?: string; artist?: string 
       if (kick > 0.25) {
         const dx = 2 + kick * 4;
         for (const [col, sx] of [
-          ['rgb(255, 60, 140)', dx],
-          ['rgb(70, 120, 255)', -dx],
+          ['rgb(255, 70, 50)', dx],
+          ['rgb(255, 200, 90)', -dx],
         ] as const) {
           ctx.save();
           ctx.translate(sx, 0);
@@ -346,7 +346,7 @@ export function Visualizer({ title, artist }: { title?: string; artist?: string 
         if (p0 && age < 1) {
           ctx.globalAlpha = 0.9 * fade;
           ctx.shadowBlur = 16;
-          ctx.fillStyle = '#e8fffa';
+          ctx.fillStyle = '#fff4e4';
           ctx.beginPath();
           ctx.arc(p0[0], p0[1], 2.2, 0, Math.PI * 2);
           ctx.fill();
@@ -394,7 +394,7 @@ export function Visualizer({ title, artist }: { title?: string; artist?: string 
       if (!(zs[k]! < 0 && Math.hypot(xs[k]! - cx, ys[k]! - cy) < limbR)) {
         ctx.globalAlpha = 0.95;
         ctx.shadowBlur = 14;
-        ctx.fillStyle = '#e8fffa';
+        ctx.fillStyle = '#fff4e4';
         ctx.beginPath();
         ctx.arc(xs[k]!, ys[k]!, 2.4 + kick * 1.5, 0, Math.PI * 2);
         ctx.fill();
